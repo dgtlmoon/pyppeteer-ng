@@ -3,6 +3,7 @@
 
 """Worker module."""
 
+import asyncio
 import logging
 from typing import TYPE_CHECKING, Any, Callable, Dict, List
 
@@ -54,13 +55,20 @@ class Worker(AsyncIOEventEmitter):
             executionContext = ExecutionContext(client, event['context'], None)
             self._executionContextCallback(executionContext)
 
+        def onRuntimeEnabled(task: 'asyncio.Future') -> None:
+            if not task.cancelled() and task.exception():
+                logger.debug(f'Runtime.enable failed for worker {url}: {task.exception()}')
+
         self._client.once('Runtime.executionContextCreated', onExecutionContentCreated)
         try:
             # This might fail if the target is closed before we receive all
-            # execution contexts.
-            self._client.send('Runtime.enable', {})
+            # execution contexts. send() returns a future, so the failure lands there rather
+            # than here; retrieve it so it isn't reported as a never-retrieved exception.
+            enabled = self._client.send('Runtime.enable', {})
         except Exception as e:
             logger.error(f'An exception occurred: {e}')
+        else:
+            enabled.add_done_callback(onRuntimeEnabled)
 
         def onConsoleAPICalled(event: Dict[str, Any]) -> None:
             args: List[JSHandle] = []

@@ -154,17 +154,34 @@ class Page(AsyncIOEventEmitter):
         self._workers: Dict[str, Worker] = {}
         self._disconnectPromise = None
 
-        async def _onTargetAttached(event: Dict) -> None:
+        # Must stay synchronous: pyee runs sync handlers inline during message dispatch, but wraps
+        # coroutines in a task that only runs once the loop next schedules it. Deferring means the
+        # worker's session can be detached before we look it up, and any event the worker emits in
+        # the meantime (notably Runtime.executionContextCreated) is dropped before we subscribe.
+        def _onTargetAttached(event: Dict) -> None:
             targetInfo = event['targetInfo']
+            sessionId = event['sessionId']
             if targetInfo['type'] != 'worker':
                 # If we don't detach from service workers, they will never die.
+                def _logDetachFailure(task: 'asyncio.Future') -> None:
+                    if not task.cancelled() and task.exception():
+                        logger.debug(f'An exception occurred while trying to detach from target: {task.exception()}')
+
                 try:
-                    await client.send('Target.detachFromTarget', {'sessionId': event['sessionId'],})
-                except Exception as e:
-                    logger.exception(f'An exception occurred while trying to detach from target')
+                    # send() dispatches the write itself and hands back a future; we only need to
+                    # make sure a failure is retrieved rather than surfacing as a lost exception.
+                    detach = client.send('Target.detachFromTarget', {'sessionId': sessionId,})
+                except Exception:
+                    logger.exception('An exception occurred while trying to detach from target')
+                else:
+                    detach.add_done_callback(_logDetachFailure)
                 return
-            sessionId = event['sessionId']
-            session = Connection.fromSession(client).session(sessionId)
+            connection = Connection.fromSession(client)
+            session = connection.session(sessionId) if connection else None
+            if session is None:
+                # The worker died, or the connection went away, before this event reached us.
+                logger.debug(f'No session for worker target {sessionId}, skipping worker creation')
+                return
             worker = Worker(session, targetInfo['url'], self._addConsoleMessage, self._handleException,)
             self._workers[sessionId] = worker
             self.emit(Events.Page.WorkerCreated, worker)
