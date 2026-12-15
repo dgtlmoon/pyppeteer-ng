@@ -1,15 +1,14 @@
 pyppeteer
 ==========
 
-[![PyPI](https://img.shields.io/pypi/v/pyppeteer.svg)](https://pypi.python.org/pypi/pyppeteer)
-[![PyPI version](https://img.shields.io/pypi/pyversions/pyppeteer.svg)](https://pypi.python.org/pypi/pyppeteer)
+[![PyPI](https://img.shields.io/pypi/v/pyppeteer-ng.svg)](https://pypi.org/project/pyppeteer-ng/)
+[![Python versions](https://img.shields.io/pypi/pyversions/pyppeteer-ng.svg)](https://pypi.org/project/pyppeteer-ng/)
+[![Tests](https://github.com/dgtlmoon/pyppeteer-ng/actions/workflows/test.yml/badge.svg?branch=master)](https://github.com/dgtlmoon/pyppeteer-ng/actions/workflows/test.yml)
 [![Documentation](https://img.shields.io/badge/docs-latest-brightgreen.svg)](https://pyppeteer.github.io/pyppeteer/)
-[![CircleCI](https://circleci.com/gh/pyppeteer/pyppeteer.svg?style=shield)](https://circleci.com/gh/pyppeteer/pyppeteer)
-[![codecov](https://codecov.io/gh/pyppeteer/pyppeteer/branch/dev/graph/badge.svg)](https://codecov.io/gh/pyppeteer/pyppeteer)
 
 _Note: this is a continuation of the [pyppeteer project](https://github.com/miyakogi/pyppeteer)_
 
-Unofficial Python port of the `dev` branch of [pyppeteer](https://github.com/pyppeteer/pyppeteer) which is an unofficial port of [puppeteer](https://github.com/GoogleChrome/puppeteer) JavaScript (headless) chrome/chromium browser automation library :)
+A maintained fork of [pyppeteer](https://github.com/pyppeteer/pyppeteer), the unofficial Python port of [puppeteer](https://github.com/GoogleChrome/puppeteer) JavaScript (headless) chrome/chromium browser automation library :)
 
 * Free software: MIT license (including the work distributed under the Apache 2.0 license)
 * Documentation: https://pyppeteer.github.io/pyppeteer/
