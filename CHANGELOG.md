@@ -3,6 +3,14 @@ History
 
 ## Version 2.0.0
 
+* `browser.pages` was a property returning a coroutine, it is now the method `await browser.pages()`,
+  as in puppeteer and as `browserContext.pages()` already was. Code using `await browser.pages` needs
+  the parentheses added.
+* `page.waitForFunction()` passed its arguments twice and returned an un-awaited coroutine.
+* `page.addScriptTag(path=...)` wrote the `sourceURL` comment without its `=`.
+* `dumpio=True` raised `NotImplementedError`, the browser's output is now forwarded to stderr.
+* `async with browser:` closes the browser on exit.
+* Tests run again (pytest 8, current aiohttp) and in CI on Python 3.8 to 3.14.
 * `page.screenshot()` and `elementHandle.screenshot()` accept one puppeteer style options dict again,
   `page.screenshot({'path': 'example.png'})`, as well as keyword arguments. The dict was taken as the
   path and raised `Unsupported screenshot mime type: None`. The README examples now use the keyword

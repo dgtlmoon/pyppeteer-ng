@@ -17,6 +17,24 @@ from tests.utils.golden import golden_comparators
 from tests.utils.server import WrappedApplication, app_runner
 from websockets import ConnectionClosedError
 
+# syncer runs every test and fixture on asyncio.get_event_loop(), which since Python 3.14 no longer
+# creates a loop when there is none. One loop is kept for the whole session (the shared browser and the
+# test server live on it) and made current again before each test and its teardown, as asyncio.run()
+# in a test and pytest-asyncio both leave the thread without a current loop.
+_session_loop = asyncio.new_event_loop()
+asyncio.set_event_loop(_session_loop)
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_setup(item):
+    asyncio.set_event_loop(_session_loop)
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_teardown(item):
+    asyncio.set_event_loop(_session_loop)
+
+
 # internal, conftest.py only variables
 _launch_options = {'args': ['--no-sandbox']}
 _firefox = False
@@ -175,7 +193,7 @@ def firefox():
 
 @pytest.fixture(scope='session')
 def event_loop():
-    return asyncio.get_event_loop()
+    return _session_loop
 
 
 chrome_only = pytest.mark.skipif(_firefox, reason='Test fails under firefox, or is not implemented for it')

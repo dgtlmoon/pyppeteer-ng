@@ -16,7 +16,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.8"
+          python-version: "3.13"
 
       - name: Install flake8
         run: pip install flake8
@@ -37,7 +37,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.8"
+          python-version: "3.13"
 
       - name: Install tox
         run: pip install tox
@@ -62,7 +62,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.8", "3.9", "3.10", "3.11", "3.12"]
+        python-version: ["3.8", "3.9", "3.10", "3.11", "3.12", "3.13", "3.14"]
         include:
           - python-version: "3.8"
             toxenv: py38
@@ -78,6 +78,12 @@ jobs:
             upload-coverage: false
           - python-version: "3.12"
             toxenv: py312
+            upload-coverage: false
+          - python-version: "3.13"
+            toxenv: py313
+            upload-coverage: false
+          - python-version: "3.14"
+            toxenv: py314
             upload-coverage: false
 
     steps:
