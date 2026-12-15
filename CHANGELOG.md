@@ -1,7 +1,7 @@
 History
 =======
 
-## Version 2.0.0
+## Version 2.0.1
 
 * `page.close()` could return with `page.isClosed` still `False`, when the browser's "target destroyed"
   event and its answer to the close were read together. The page is marked closed before `close()` returns,
