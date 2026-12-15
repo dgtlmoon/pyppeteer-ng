@@ -17,7 +17,7 @@ A maintained fork of [pyppeteer](https://github.com/pyppeteer/pyppeteer), the un
 
 # Maintained by changedetection.io
 
-This port is maintained by the google people at changedetectio.io - the number one solution for <a href="https://changedetection.io">web page change detection and notification</a>
+This port is maintained by the good people at changedetection.io - the number one solution for <a href="https://changedetection.io">web page change detection and notification</a>
 
 The original repository seems to be unmaintained.
 
