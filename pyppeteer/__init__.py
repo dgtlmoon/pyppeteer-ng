@@ -24,8 +24,7 @@ from pyppeteer.websocket_transport import WebsocketTransport  # isort:skip
 
 # Setup root logger
 _logger = logging.getLogger(__name__)
-# Don't set a default level - let it inherit WARNING from root logger
-# Users can set the level explicitly via the logLevel parameter in launch()/connect()
+# Deliberately no setLevel() here: choosing a level is the application's job
 
 
 class Pyppeteer:
@@ -60,7 +59,6 @@ class Pyppeteer:
         ignoreHTTPSErrors: bool = False,
         slowMo: float = 0,
         defaultViewport: Protocol.Page.Viewport = None,
-        logLevel: int = None,
     ) -> Browser:
         return await self._launcher.connect(
             browserWSEndpoint=browserWSEndpoint,
@@ -69,7 +67,6 @@ class Pyppeteer:
             transport=transport,
             slowMo=slowMo,
             defaultViewport=defaultViewport,
-            logLevel=logLevel,
         )
 
     @property
@@ -112,7 +109,6 @@ async def connect(
     ignoreHTTPSErrors: bool = False,
     slowMo: float = 0,
     defaultViewport: Protocol.Page.Viewport = None,
-    logLevel: int = None,
 ) -> Browser:
     return await Pyppeteer(projectRoot, preferredRevision).connect(
         browserWSEndpoint=browserWSEndpoint,
@@ -121,7 +117,6 @@ async def connect(
         ignoreHTTPSErrors=ignoreHTTPSErrors,
         slowMo=slowMo,
         defaultViewport=defaultViewport,
-        logLevel=logLevel,
     )
 
 

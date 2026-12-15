@@ -278,7 +278,9 @@ class TestLogLevel(unittest.TestCase):
     # @unittest.skipIf(current_platform().startswith('win'), 'error on windows')
     @sync
     async def test_level_info(self):
-        browser = await launch(args=['--no-sandbox'], logLevel=logging.INFO)
+        # The level is the application's choice, set through the logging module
+        self.logger.setLevel(logging.INFO)
+        browser = await launch(args=['--no-sandbox'])
         await browser.close()
 
         assert self.logger.isEnabledFor(logging.WARN)
@@ -292,7 +294,9 @@ class TestLogLevel(unittest.TestCase):
     # @unittest.skipIf(current_platform().startswith('win'), 'error on windows')
     @sync
     async def test_level_debug(self):
-        browser = await launch(args=['--no-sandbox'], logLevel=logging.DEBUG)
+        # The level is the application's choice, set through the logging module
+        self.logger.setLevel(logging.DEBUG)
+        browser = await launch(args=['--no-sandbox'])
         await browser.close()
 
         assert self.logger.isEnabledFor(logging.WARN)
@@ -313,7 +317,8 @@ class TestLogLevel(unittest.TestCase):
     @sync
     async def test_connect_debug(self):
         browser = await launch(args=['--no-sandbox'])
-        browser2 = await connect(browserWSEndpoint=browser.wsEndpoint, logLevel=logging.DEBUG,)
+        self.logger.setLevel(logging.DEBUG)
+        browser2 = await connect(browserWSEndpoint=browser.wsEndpoint)
         page = await browser2.newPage()
         await page.close()
         await browser2.disconnect()

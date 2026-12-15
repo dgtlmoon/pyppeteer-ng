@@ -200,12 +200,7 @@ class BaseBrowserLauncher:
         ignoreHTTPSErrors: bool = False,
         slowMo: float = 0,
         defaultViewport: Protocol.Page.Viewport = None,
-        logLevel: int = None,
     ) -> Browser:
-        # Set log level if specified
-        if logLevel is not None:
-            logging.getLogger('pyppeteer').setLevel(logLevel)
-
         if defaultViewport is None:
             defaultViewport = {'width': 800, 'height': 600}
 
@@ -269,65 +264,75 @@ class ChromeLauncher(BaseBrowserLauncher):
         projectRoot: str = None,
         preferredRevision: str = None,
         ignoreDefaultArgs: Union[bool, List[str]] = False,
-        **kwargs
+        **kwargs,
     ):
         if not preferredRevision:
             preferredRevision = __chromium_revision__
         super().__init__(projectRoot, preferredRevision)
 
-        # Merge options dict with kwargs for backward compatibility
-        if options:
-            if isinstance(options, dict):
-                kwargs.update(options)
+        # Launch options given to the constructor, as a dict or as keywords. They are only for looking at
+        # the command line that would be used (chromeArguments, chromeExecutable, cmd); launch() and
+        # connect() take their own options.
+        self._options = dict(kwargs)
+        if isinstance(options, dict):
+            self._options.update(options)
+        self._options.setdefault('ignoreDefaultArgs', ignoreDefaultArgs)
+        self._command_line: Optional[Dict[str, Any]] = None
 
-        # Process options to set up launcher configuration
-        self._options = kwargs
-        self._ignoreDefaultArgs = kwargs.get('ignoreDefaultArgs', ignoreDefaultArgs)
-        self._args = kwargs.get('args', [])
-        self._executablePath = kwargs.get('executablePath', None)
-        self._headless = kwargs.get('headless', True)
-        self._userDataDir = kwargs.get('userDataDir', None)
+    def _prepared_command_line(self) -> Dict[str, Any]:
+        """The command line for the constructor's options, worked out on first use.
 
-        # Set up chrome arguments
-        chrome_args = []
-        if not self._ignoreDefaultArgs:
-            chrome_args.extend(self.default_args(**kwargs))
-        elif isinstance(self._ignoreDefaultArgs, list):
-            chrome_args.extend([x for x in self.default_args(**kwargs) if x not in self._ignoreDefaultArgs])
+        Not done in the constructor: a launcher is created for every launch() and connect(), and this
+        resolves the executable and creates a temporary profile directory.
+        """
+        if self._command_line is not None:
+            return self._command_line
+
+        options = self._options
+        ignoreDefaultArgs = options['ignoreDefaultArgs']
+        args = list(options.get('args', []))
+
+        if not ignoreDefaultArgs:
+            chrome_args = self.default_args(**options)
+        elif isinstance(ignoreDefaultArgs, list):
+            chrome_args = [x for x in self.default_args(**options) if x not in ignoreDefaultArgs]
         else:
-            chrome_args.extend(self._args)
+            chrome_args = args
 
-        # Add user-provided args
-        if self._args and not self._ignoreDefaultArgs:
-            chrome_args.extend(self._args)
+        temporaryUserDataDir = None
+        if not any(x.startswith('--user-data-dir') for x in chrome_args):
+            temporaryUserDataDir = tempfile.TemporaryDirectory(prefix='pyppeteer_chrome_profile_')
+            chrome_args.append(f'--user-data-dir={temporaryUserDataDir.name}')
 
-        # Handle user data dir
-        if self._userDataDir:
-            chrome_args.append(f'--user-data-dir={self._userDataDir}')
-            self.temporaryUserDataDir = None
-        elif not any(x.startswith('--user-data-dir') for x in chrome_args):
-            self.temporaryUserDataDir = tempfile.TemporaryDirectory(prefix='pyppeteer_chrome_profile_')
-            chrome_args.append(f'--user-data-dir={self.temporaryUserDataDir.name}')
+        if options.get('executablePath'):
+            chromeExecutable = str(options['executablePath'])
         else:
-            self.temporaryUserDataDir = None
+            executable, missing_text = resolveExecutablePath(self.projectRoot, self.preferredRevision)
+            chromeExecutable = None if missing_text else str(executable)
 
-        self.chromeArguments = chrome_args
+        self._command_line = {
+            'chromeArguments': chrome_args,
+            'chromeExecutable': chromeExecutable,
+            'temporaryUserDataDir': temporaryUserDataDir,
+            'cmd': [chromeExecutable] + chrome_args if chromeExecutable else [],
+        }
+        return self._command_line
 
-        # Set chrome executable
-        if self._executablePath:
-            self.chromeExecutable = str(self._executablePath)
-        else:
-            chrome_executable, missing_text = resolveExecutablePath(self.projectRoot, self.preferredRevision)
-            if missing_text:
-                # Don't raise during init, just store for later
-                self.chromeExecutable = None
-                self._missing_text = missing_text
-            else:
-                self.chromeExecutable = str(chrome_executable)
-                self._missing_text = None
+    @property
+    def chromeArguments(self) -> List[str]:
+        return self._prepared_command_line()['chromeArguments']
 
-        # Build command for inspection
-        self.cmd = [self.chromeExecutable] + self.chromeArguments if self.chromeExecutable else []
+    @property
+    def chromeExecutable(self) -> Optional[str]:
+        return self._prepared_command_line()['chromeExecutable']
+
+    @property
+    def temporaryUserDataDir(self) -> Optional[tempfile.TemporaryDirectory]:
+        return self._prepared_command_line()['temporaryUserDataDir']
+
+    @property
+    def cmd(self) -> List[str]:
+        return self._prepared_command_line()['cmd']
 
     @property
     def executable_path(self) -> Optional[str]:
@@ -346,12 +351,7 @@ class ChromeLauncher(BaseBrowserLauncher):
         defaultViewport = kwargs.get('defaultViewport', {'width': 800, 'height': 600})
         slowMo = kwargs.get('slowMo', 0)
         timeout = kwargs.get('timeout', 30_000)
-        logLevel = kwargs.get('logLevel', None)
         profile_path = None
-
-        # Set log level if specified
-        if logLevel is not None:
-            logging.getLogger('pyppeteer').setLevel(logLevel)
 
         chrome_args = []
         if not ignoreDefaultArgs:
@@ -778,5 +778,5 @@ def launcher(
     if product == 'firefox':
         return FirefoxLauncher(projectRoot, preferredRevision)
     elif product in ('chrome', 'chromium'):
-        return ChromeLauncher(projectRoot, preferredRevision)
+        return ChromeLauncher(projectRoot=projectRoot, preferredRevision=preferredRevision)
     raise ValueError(f'Support for {product} has not been implemented')
