@@ -7,6 +7,9 @@ History
   `page.screenshot({'path': 'example.png'})`, as well as keyword arguments. The dict was taken as the
   path and raised `Unsupported screenshot mime type: None`. The README examples now use the keyword
   form (#6).
+* Typing `(` or `<` with `keyboard.type()` or `keyboard.press()` typed nothing: their key definitions
+  were the two characters `\(` and `\<`, a JavaScript escape copied as is, which also raised a
+  `SyntaxWarning` on Python 3.12+. Shift+Comma was affected the same way.
 * Fix connection being torn down when a console message arrives without a stack trace.
   `stackTrace` is optional in `Runtime.consoleAPICalled` and is omitted by V8 whenever a
   console method is invoked with no JavaScript frame on the stack (e.g.
