@@ -760,7 +760,9 @@ def waitForWSEndpoint(proc: subprocess.Popen, timeout: Optional[float], preferre
                 f'Timed out after {timeout:.0f}ms while trying to connect to the browser! '
                 f'Only Chrome at revision {preferredRevision} is guaranteed to work.'
             )
-        potential_match = re.match(r'DevTools listening on (ws://[\w.:/-]*)+', line)
+        # \S+ and not a list of characters: an IPv6 host is written ws://[::1]:port/... and the
+        # brackets were not in the list, which cut the endpoint down to "ws://"
+        potential_match = re.match(r'DevTools listening on (ws://\S+)', line)
         if potential_match:
             endpoint = potential_match.group(1)
             logger.info(f'DevTools listening on {endpoint}')

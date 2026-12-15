@@ -1,11 +1,14 @@
 """A browser that stops answering, a send that fails and a handler that raises must each cost one call, not the connection."""
 import asyncio
+import subprocess
+import sys
 import time
 
 import pytest
 from pyppeteer import launch
 from pyppeteer.connection import DEFAULT_PROTOCOL_TIMEOUT
 from pyppeteer.errors import TimeoutError
+from pyppeteer.launcher import waitForWSEndpoint
 from syncer import sync
 
 LAUNCH_ARGS = ['--no-sandbox']
@@ -98,3 +101,22 @@ async def test_parameters_that_cannot_be_sent_fail_only_that_call(isolated_page)
     with pytest.raises(TypeError):
         await asyncio.wait_for(isolated_page._client.send('Runtime.evaluate', {'expression': object()}), timeout=5)
     assert await isolated_page.evaluate('1 + 1') == 2
+
+
+@pytest.mark.parametrize(
+    'endpoint',
+    ['ws://127.0.0.1:9222/devtools/browser/0a1b-2c3d', 'ws://[::1]:9222/devtools/browser/0a1b-2c3d'],
+    ids=['ipv4', 'ipv6'],
+)
+def test_the_endpoint_a_browser_announces_is_read_whole(endpoint):
+    """A browser that listens on IPv6 only was given the endpoint "ws://", which nothing can connect to."""
+    fake_browser = subprocess.Popen(
+        [sys.executable, '-c', f'print("some other line"); print("DevTools listening on {endpoint}")'],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+    )
+    try:
+        assert waitForWSEndpoint(fake_browser, 10_000, 'test') == endpoint
+    finally:
+        fake_browser.wait()
+        fake_browser.stdout.close()

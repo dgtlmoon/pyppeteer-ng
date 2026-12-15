@@ -14,6 +14,8 @@ History
   Calls made on a page were never failed at all, only calls on the browser.
 * An exception raised while handling one browser event (a listener of your own, or an unexpected field)
   disposed the whole connection and every open page with it. The event is logged and dropped.
+* A browser that announced an IPv6 endpoint (`ws://[::1]:...`) could not be launched: the endpoint was
+  read as `ws://`.
 * Tests for pages that are hard on a client: a 30000px page that never stops animating, a page whose
   script spins forever, pages that replace their own document.
 * Memory: `waitForRequest()`, `waitForResponse()` and `browser.waitForTarget()` left their event

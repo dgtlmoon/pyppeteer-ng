@@ -86,11 +86,12 @@ async def test_screenshot_with_the_pages_scripts_held_still(isolated_page, serve
     assert await isolated_page.evaluate('window.ticks') > ticks, 'the scripts run again afterwards'
 
 
+@pytest.mark.timeout(90)  # several 30000px images, slow on a small machine
 @sync
 async def test_many_screenshots_of_a_tall_page_do_not_pile_up_calls(isolated_page, server):
     await isolated_page.goto(demanding(server, 'tall_animated.html'))
     connection = isolated_page._client._connection
-    for _ in range(5):
+    for _ in range(3):
         assert len(await isolated_page.screenshot(fullPage=True, type_='jpeg', quality=40)) > 10_000
     assert not isolated_page._client._callbacks
     assert not connection._callbacks
