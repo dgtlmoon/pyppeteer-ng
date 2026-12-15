@@ -23,6 +23,8 @@ History
   read as `ws://`.
 * Tests for pages that are hard on a client: a 30000px page that never stops animating, a page whose
   script spins forever, pages that replace their own document.
+* Removed `pyppeteer/connection.py`: it was never imported, the `pyppeteer/connection/` package of the same
+  name takes precedence, and it had drifted from it.
 * Memory: `waitForRequest()`, `waitForResponse()` and `browser.waitForTarget()` left their event
   listener behind each time they timed out or were cancelled.
 * Memory: request interception bookkeeping for requests that never got their matching event is dropped
