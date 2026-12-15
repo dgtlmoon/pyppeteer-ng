@@ -3,6 +3,19 @@ History
 
 ## Version 2.0.0
 
+* Memory: `waitForRequest()`, `waitForResponse()` and `browser.waitForTarget()` left their event
+  listener behind each time they timed out or were cancelled.
+* Memory: request interception bookkeeping for requests that never got their matching event is dropped
+  when the request ends.
+* A launched browser's output was no longer read once it had started, so one that logged more than the
+  pipe holds stalled. It is read for as long as the browser runs.
+* `launch(timeout=...)` never timed out while the browser kept printing without announcing its endpoint.
+* `page.evaluate()` returned `None` for `Infinity` and `-Infinity`.
+* An error inside `page.screenshot()` was only logged and `None` returned, it is now raised.
+  `screenshot(path=..., encoding='base64')` wrote an unusable file.
+* `page.pdf()` accepts one puppeteer style options dict, as its own documentation showed.
+* `page.waitForFileChooser()` always raised, it now works and its timeout is in milliseconds.
+* `evaluate()` no longer rebuilds a 20KB regular expression on every call.
 * `page.goto()` could return `None`, and `request`/`response` events go missing, for requests that
   finish at once such as `data:` URLs: the request was registered after its response had been handled.
 * Closing a connection normally no longer logs a `Transport connection closed` warning.

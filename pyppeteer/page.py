@@ -26,7 +26,7 @@ from pyppeteer.connection import CDPSession, Connection
 from pyppeteer.coverage import Coverage
 from pyppeteer.dialog import Dialog
 from pyppeteer.emulation_manager import EmulationManager
-from pyppeteer.errors import BrowserError, PageError
+from pyppeteer.errors import BrowserError, PageError, TimeoutError
 from pyppeteer.events import Events
 from pyppeteer.frame import Frame, FrameManager
 from pyppeteer.input import Keyboard, Mouse, Touchscreen
@@ -245,27 +245,33 @@ class Page(AsyncIOEventEmitter):
         context = await frame.executionContext
         if context is None:
             raise BrowserError(f'Frame {frame} execution\'s context is not defined')
-        element = await context._adoptBackednNodeId(event['backendNodeId'])
+        element = await context._adoptBackendNodeId(event['backendNodeId'])
         interceptors = copy(self._fileChooserInterceptors)
         self._fileChooserInterceptors.clear()
         fileChooser = FileChooser(self._client, element, event)
         for interceptor in interceptors:
-            interceptor.call(None, fileChooser)
+            if not interceptor.done():
+                interceptor.set_result(fileChooser)
 
-    async def waitForFileChooser(self, timeout: float = None):
+    async def waitForFileChooser(self, timeout: float = None) -> 'FileChooser':
+        """Wait for a file chooser to be opened, for example by a click on ``<input type=file>``.
+
+        :arg timeout: Maximum time to wait in milliseconds, the page's default timeout when not given.
+        """
         if not self._fileChooserInterceptors:
             await self._client.send('Page.setInterceptFileChooserDialog', {'enabled': True})
-        if not timeout:
+        if timeout is None:
             timeout = self._timeoutSettings.timeout
 
-        promise = self._loop.create_future()
-        callback = promise.result
-        self._fileChooserInterceptors.add(callback())
+        # Each waiter is a future that _onFileChooser resolves with the FileChooser
+        promise = self._client.loop.create_future()
+        self._fileChooserInterceptors.add(promise)
         try:
-            return await asyncio.wait_for(promise, timeout=timeout)
-        except Exception as e:
-            self._fileChooserInterceptors.remove(callback())
-            raise e
+            return await asyncio.wait_for(promise, timeout=timeout / 1000 if timeout else None)
+        except asyncio.TimeoutError:
+            raise TimeoutError(f'Waiting for file chooser failed: timeout of {timeout}ms exceeded.')
+        finally:
+            self._fileChooserInterceptors.discard(promise)
 
     async def setGeolocation(self, longitude: float, latitude: float, accuracy: float = 0) -> None:
         if -180 >= longitude >= 180:
@@ -1329,11 +1335,12 @@ class Page(AsyncIOEventEmitter):
 
         # MEMORY LEAK FIX: Stream base64 decoding to avoid holding large data in memory
         if encoding == 'base64':
-            data = result.get('data', b'')
+            data = result.get('data', '')
             del result  # Free the result dict immediately
             if path:
+                # The file gets the image itself, the caller the base64 text that was asked for
                 with open(path, 'wb') as f:
-                    f.write(data)
+                    _stream_decode_base64_to_file(data, f)
             return data
         else:
             # Stream decode base64 to file/memory without holding full decoded bytes
@@ -1357,7 +1364,7 @@ class Page(AsyncIOEventEmitter):
 
     async def pdf(
         self,
-        scale: float = 1,
+        scale: Union[float, Dict[str, Any]] = 1,
         displayHeaderFooter: bool = False,
         headerTemplate: str = '',
         footerTemplate: str = '',
@@ -1467,6 +1474,10 @@ class Page(AsyncIOEventEmitter):
             1. Script tags inside templates are not evaluated.
             2. Page styles are not visible inside templates.
         """
+        if isinstance(scale, dict):
+            # One dict of options as puppeteer takes it, page.pdf({'path': 'page.pdf'})
+            return await self.pdf(**scale)
+
         paperWidth: Optional[float] = 8.5
         paperHeight: Optional[float] = 11.0
         if format:

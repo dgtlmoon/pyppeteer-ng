@@ -20,7 +20,7 @@ from pyppeteer import __chromium_revision__
 from pyppeteer.browser import Browser
 from pyppeteer.browser_fetcher import BrowserFetcher
 from pyppeteer.connection import Connection
-from pyppeteer.errors import BrowserError
+from pyppeteer.errors import BrowserError, TimeoutError
 from pyppeteer.models import BrowserOptions, ChromeArgOptions, LaunchOptions, Protocol
 from pyppeteer.util import get_free_port
 from pyppeteer.websocket_transport import WebsocketTransport
@@ -51,6 +51,7 @@ class BrowserRunner:
         self._closed = True
         self.dumpio = False
         self._atexit_handler: Optional[Any] = None
+        self._output_thread: Optional[threading.Thread] = None
 
     def start(self, **kwargs: LaunchOptions) -> None:
         process_opts = {}
@@ -96,6 +97,30 @@ class BrowserRunner:
             else:
                 logger.warning('SIGHUP is not available on win32')
 
+    def _start_reading_output(self) -> None:
+        # Keep reading the browser's output for as long as it runs. Nobody read the pipe after the
+        # endpoint was found unless dumpio was on, so a browser that logs enough fills it and stalls.
+        if self.proc.stdout:
+            dumpio = self.dumpio
+            stdout = self.proc.stdout
+
+            def drain_output() -> None:
+                try:
+                    for line in iter(stdout.readline, b''):
+                        if dumpio:
+                            sys.stderr.write(line.decode(errors='replace'))
+                            sys.stderr.flush()
+                except Exception:
+                    pass  # Process may have terminated
+                finally:
+                    # Closed here, at end of output: closing it from another thread waits for this
+                    # read to return, which is only once the browser's child processes are gone too.
+                    with suppress(Exception):
+                        stdout.close()
+
+            self._output_thread = threading.Thread(target=drain_output, daemon=True)
+            self._output_thread.start()
+
     async def close(self) -> None:
         """Close the browser: ask it to quit, make sure its process is gone, remove a temporary profile."""
         if self._closed:
@@ -136,7 +161,8 @@ class BrowserRunner:
                 self.proc.wait(timeout=10)
             except Exception as e:
                 logger.warning(f'Exception occurred while killing process {e}')
-        if self.proc is not None and self.proc.stdout is not None:
+        if self.proc is not None and self.proc.stdout is not None and self._output_thread is None:
+            # Nothing is reading it (the browser never got as far as its endpoint), so close it here
             with suppress(Exception):
                 self.proc.stdout.close()
         try:
@@ -169,20 +195,7 @@ class BrowserRunner:
             raise RuntimeError('class process not initialized (self.proc = None)')
         browser_ws_endpoint = waitForWSEndpoint(self.proc, timeout, preferredRevision, self.dumpio)
 
-        # If dumpio is enabled, continue forwarding output in a background thread
-        if self.dumpio and self.proc.stdout:
-            def forward_output():
-                try:
-                    for line in iter(self.proc.stdout.readline, b''):
-                        if not line:
-                            break
-                        sys.stderr.write(line.decode())
-                        sys.stderr.flush()
-                except Exception:
-                    pass  # Process may have terminated
-
-            thread = threading.Thread(target=forward_output, daemon=True)
-            thread.start()
+        self._start_reading_output()
 
         transport = await WebsocketTransport.create(uri=browser_ws_endpoint)
         self.connection = Connection(url=browser_ws_endpoint, transport=transport, delay=slowMo)
@@ -640,7 +653,7 @@ class FirefoxLauncher(BaseBrowserLauncher):
             firefox_args.extend(('--profile', profile_path.name))
 
         if not executablePath:
-            missing_text, executablePath = resolveExecutablePath(self.projectRoot, self.preferredRevision)
+            executablePath, missing_text = resolveExecutablePath(self.projectRoot, self.preferredRevision)
             if missing_text:
                 raise RuntimeError(missing_text)
 
@@ -721,9 +734,10 @@ def waitForWSEndpoint(proc: subprocess.Popen, timeout: Optional[float], preferre
             sys.stderr.write(line)
             sys.stderr.flush()
 
-        if timeout and (start - time.perf_counter()) > timeout:
+        # timeout is in milliseconds; the difference was taken the wrong way round and never exceeded it
+        if timeout and (time.perf_counter() - start) * 1000 > timeout:
             raise TimeoutError(
-                f'Timed out after {timeout * 1000:.0f}ms while trying to connect to the browser! '
+                f'Timed out after {timeout:.0f}ms while trying to connect to the browser! '
                 f'Only Chrome at revision {preferredRevision} is guaranteed to work.'
             )
         potential_match = re.match(r'DevTools listening on (ws://[\w.:/-]*)+', line)

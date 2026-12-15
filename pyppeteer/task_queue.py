@@ -13,12 +13,14 @@ class TaskQueue:
         self._task_chain = fut
 
     def post_task(self, task: Awaitable[Any]) -> Awaitable[Any]:
-        async def run_awaitable(prev) -> None:
+        async def run_awaitable(prev) -> Any:
+            # The task before this one failing is its caller's business, this one still runs
             try:
                 await prev
-                return await task
-            except Exception as e:
-                logger.error(f'Exception while evaluating task queue: {e}')
+            except Exception:
+                pass
+            # Its own failure goes to its caller, it was only logged and the caller given None
+            return await task
 
         self._task_chain = self.loop.create_task(run_awaitable(self._task_chain))
         return self._task_chain

@@ -508,7 +508,7 @@ class WaitTask:
     def _cleanup(self) -> None:
         if self._timeout and not self._timeoutError:
             self._timeoutTimer.cancel()
-        self._domWorld._waitTasks.remove(self)
+        self._domWorld._waitTasks.discard(self)
         self._runningTask = None
 
 

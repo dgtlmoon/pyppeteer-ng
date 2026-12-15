@@ -119,7 +119,7 @@ def valueFromRemoteObject(remoteObject: 'Protocol.Runtime.RemoteObject') -> Any:
     value = remoteObject.get('unserializableValue')
     if value:
         try:
-            value = unserializableValueMap[value]
+            return unserializableValueMap[value]
         except KeyError:
             raise ElementHandleError(f'Unsupported unserializable value: {value}')
     return remoteObject.get('value')
@@ -179,10 +179,9 @@ def waitForEvent(
         if timeout_task and not timeout_task.done():
             timeout_task.cancel()
             
-    # Ensure future is cleaned up when done
+    # Always: a wait that times out or is cancelled must not leave its listener on the emitter
     def done_callback(_):
-        if not future.done():
-            cleanup()
+        cleanup()
     
     future.add_done_callback(done_callback)
 
@@ -242,9 +241,13 @@ def is_js_func(func: str) -> bool:
     if func.startswith('function ') or func.startswith('async '):
         return True
     # ~85% faster than using chained .replace()
-    func = func.translate(str.maketrans(dict.fromkeys(' \t\r\n')))
-    return bool(
-        re.match(
+    func = func.translate(_WHITESPACE_TABLE)
+    return bool(_JS_FUNC_RE.match(func))
+
+
+_WHITESPACE_TABLE = str.maketrans(dict.fromkeys(' \t\r\n'))
+# Compiled once: the pattern is about 20KB and was formatted and looked up on every evaluate() call
+_JS_FUNC_RE = re.compile(
             r"""
         # js functions can start with async, function, <name>, or any permutation of all three (in that order)
         # the only way a function may be named is if the function is declared with the function keyword
@@ -271,10 +274,8 @@ def is_js_func(func: str) -> bool:
         (?(fnopen)})
         """
             % {'js': _js_identifier_re},
-            func,
             re.VERBOSE,
-        )
-    )
+)
 
 
 def safe_future_set_result(fut: Future, res: Any):
