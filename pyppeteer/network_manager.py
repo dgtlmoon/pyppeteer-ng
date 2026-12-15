@@ -222,26 +222,36 @@ class NetworkManager(AsyncIOEventEmitter):
         # For certain requestIds we never receive requestWillBeSent event.
         # @see https://crbug.com/750469
         if not request:
+            self._requestIdToRequestWillBeSent.pop(event['requestId'], None)
+            self._requestIdToInterceptionId.pop(event['requestId'], None)
             return
         response = request.response
         if response:
             response._bodyLoadedFutureFulFill(None)
-        self._requestIdToRequest.pop(request._requestId, None)
-        self._attemptedAuthentications.discard(request._interceptionId)
+        self._forgetRequest(request)
         self.emit(Events.NetworkManager.RequestFinished, request)
+
+    def _forgetRequest(self, request: 'Request') -> None:
+        requestId = request._requestId
+        self._requestIdToRequest.pop(requestId, None)
+        self._attemptedAuthentications.discard(request._interceptionId)
+        # Half of a requestWillBeSent / requestPaused pair whose other half never came
+        self._requestIdToRequestWillBeSent.pop(requestId, None)
+        self._requestIdToInterceptionId.pop(requestId, None)
 
     def _onLoadingFailed(self, event: dict) -> None:
         request = self._requestIdToRequest.get(event['requestId'])
         # For certain requestIds we never receive requestWillBeSent event.
         # @see https://crbug.com/750469
         if not request:
+            self._requestIdToRequestWillBeSent.pop(event['requestId'], None)
+            self._requestIdToInterceptionId.pop(event['requestId'], None)
             return
         request._failureText = event.get('errorText')
         response = request.response
         if response:
             response._bodyLoadedFutureFulFill(None)
-        self._requestIdToRequest.pop(request._requestId, None)
-        self._attemptedAuthentications.discard(request._interceptionId)
+        self._forgetRequest(request)
         self.emit(Events.NetworkManager.RequestFailed, request)
 
 

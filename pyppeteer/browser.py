@@ -232,15 +232,17 @@ class Browser(AsyncIOEventEmitter):
         result_fut: Future[Target] = self.loop.create_future()
 
         def check(target: Target) -> None:
-            if predicate(target):
+            if predicate(target) and not result_fut.done():
                 result_fut.set_result(target)
 
         self.on(Events.Browser.TargetCreated, check)
         self.on(Events.Browser.TargetChanged, check)
-        result = await asyncio.wait_for(result_fut, timeout=timeout)
-        self.remove_listener(Events.Browser.TargetCreated, check)
-        self.remove_listener(Events.Browser.TargetChanged, check)
-        return result
+        try:
+            return await asyncio.wait_for(result_fut, timeout=timeout)
+        finally:
+            # Also when the wait times out or is cancelled
+            self.remove_listener(Events.Browser.TargetCreated, check)
+            self.remove_listener(Events.Browser.TargetChanged, check)
 
     async def pages(self) -> List['Page']:
         """Get all pages of this browser.

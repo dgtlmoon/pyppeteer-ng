@@ -85,7 +85,7 @@ class CDPSession(AsyncIOEventEmitter):
         messages.
         """
         if not self._connection:
-            raise NetworkError('Session already detached. Most likelythe {self._targetType} has been closed')
+            raise NetworkError(f'Session already detached. Most likely the {self._targetType} has been closed')
         await self._connection.send('Target.detachFromTarget', {'sessionId': self._sessionId})
 
     def _onClosed(self) -> None:
