@@ -93,7 +93,6 @@ class DOMWorld:
             return self._documentTask
 
         async def create_document_fut() -> 'ElementHandle':
-            nonlocal self
             context = await self.executionContext
             document = await context.evaluateHandle('document')
             return document.asElement()

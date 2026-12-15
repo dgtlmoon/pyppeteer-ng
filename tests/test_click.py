@@ -134,7 +134,6 @@ async def test_offscreen_button(isolated_page, server):
     messages = []
 
     def append_msg(m):
-        nonlocal messages
         messages.append(m)
 
     p.on('console', append_msg)

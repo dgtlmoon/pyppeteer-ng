@@ -1006,7 +1006,6 @@ class TestEvents:
             messages: List[ConsoleMessage] = []
 
             def append_msg(m):
-                nonlocal messages
                 messages.append(m)
 
             isolated_page.on('console', append_msg)

@@ -93,7 +93,6 @@ class Target:
         if not self._workerFuture:
 
             async def worker_fut_task() -> Worker:
-                nonlocal self
                 session = await self._sessionFactory()
                 return Worker(session, self._targetInfo['url'], lambda *_: None, lambda *_: None)
 

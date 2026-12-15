@@ -62,14 +62,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.8", "3.9", "3.10", "3.11", "3.12", "3.13", "3.14"]
+        # 3.8 and 3.9 are not available on the current runner image
+        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
         include:
-          - python-version: "3.8"
-            toxenv: py38
-            upload-coverage: true
-          - python-version: "3.9"
-            toxenv: py39
-            upload-coverage: false
           - python-version: "3.10"
             toxenv: py310
             upload-coverage: false
@@ -81,7 +76,7 @@ jobs:
             upload-coverage: false
           - python-version: "3.13"
             toxenv: py313
-            upload-coverage: false
+            upload-coverage: true
           - python-version: "3.14"
             toxenv: py314
             upload-coverage: false
@@ -100,7 +95,7 @@ jobs:
           sudo apt-get install -yq \
             ca-certificates fonts-liberation libasound2t64 libatk-bridge2.0-0 \
             libcairo2 libcups2 libdbus-1-3 libdrm2 libgbm1 \
-            libgdk-pixbuf2.0-0 libglib2.0-0 libgtk-3-0 libnspr4 libnss3 \
+            libgdk-pixbuf-2.0-0 libglib2.0-0 libgtk-3-0 libnspr4 libnss3 \
             libpango-1.0-0 libpangocairo-1.0-0 libx11-6 libx11-xcb1 \
             libxcb1 libxcomposite1 libxcursor1 libxdamage1 libxext6 \
             libxfixes3 libxi6 libxrandr2 libxrender1 libxss1 libxtst6 \

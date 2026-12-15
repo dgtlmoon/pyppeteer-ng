@@ -260,7 +260,6 @@ class TestPage:
             requests = []
 
             def append_req(r):
-                nonlocal requests
                 if not isFavicon(r):
                     requests.append(r)
 
