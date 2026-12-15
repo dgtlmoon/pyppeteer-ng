@@ -109,7 +109,15 @@ class Connection(AsyncIOEventEmitter):
                         await self._onMessage(message)
                         
                 except (websockets.ConnectionClosed, ConnectionResetError) as excpt:
-                    logger.warning(f'Transport connection closed: {excpt}')
+                    # Closing it ourselves (we sent the normal 1000 close) is not worth a warning,
+                    # the browser going away is.
+                    sent = getattr(excpt, 'sent', None)
+                    we_closed = self._closed or isinstance(excpt, websockets.ConnectionClosedOK) or (
+                        sent is not None and sent.code == 1000
+                    )
+                    logger.log(
+                        logging.DEBUG if we_closed else logging.WARNING, f'Transport connection closed: {excpt}'
+                    )
                     self._connected = False
                     break
                 except AttributeError as excpt:

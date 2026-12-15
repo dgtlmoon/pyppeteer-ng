@@ -1062,7 +1062,8 @@ class TestEvents:
                 waitEvent(isolated_page, 'console'),
                 isolated_page.setContent('<script>fetch("http://wat");</script>', server.empty_page),
             )
-            assert 'ERR_NAME_NOT_RESOLVED' in message.text
+            # The name of the error depends on how the machine resolves names
+            assert 'ERR_NAME_NOT_RESOLVED' in message.text or 'ERR_NAME_RESOLUTION_FAILED' in message.text
             assert message.type == 'error'
             assert message.location == {'lineNumber': None, 'url': 'http://wat/'}
 

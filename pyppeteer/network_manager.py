@@ -114,7 +114,10 @@ class NetworkManager(AsyncIOEventEmitter):
             {'cacheDisabled': self._userCacheDisabled or self._protocolRequestInterceptionEnabled},
         )
 
-    async def _onRequestWillBeSent(self, event: Dict) -> None:
+    # Not coroutines: pyee runs a coroutine handler as a task, after the messages already received have
+    # been dispatched, so the response of a fast request (a data: URL) arrived before its request was
+    # known and was dropped, leaving goto() without a response.
+    def _onRequestWillBeSent(self, event: Dict) -> None:
         is_data_request = event.get('request', {}).get('url', '').startswith('data:')
         if self._protocolRequestInterceptionEnabled and not is_data_request:
             requestId = event['requestId']
@@ -148,9 +151,14 @@ class NetworkManager(AsyncIOEventEmitter):
             },
         )
 
-    async def _onRequestPaused(self, event: Dict) -> None:
+    def _onRequestPaused(self, event: Dict) -> None:
         if not self._userRequestInterceptionEnabled and self._protocolRequestInterceptionEnabled:
-            await self._client.send('Fetch.continueRequest', {'requestId': event.get('requestId')})
+            try:
+                continued = self._client.send('Fetch.continueRequest', {'requestId': event.get('requestId')})
+                # Not awaited, as in puppeteer; a request that is already gone is not an error here
+                continued.add_done_callback(lambda fut: fut.cancelled() or fut.exception())
+            except Exception as e:
+                logger.debug(f'Could not continue the paused request: {e}')
         # networkId is optional in Fetch.requestPaused - it is absent when the paused request
         # has no corresponding Network domain request to correlate against. Upstream puppeteer
         # bails out here too; indexing it raised KeyError, which Connection._onMessage turns

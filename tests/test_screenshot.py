@@ -3,6 +3,7 @@
 
 import base64
 import io
+import tempfile
 from pathlib import Path
 from unittest import TestCase
 
@@ -25,13 +26,12 @@ def same_image(png_bytes: bytes, sample_path: Path) -> bool:
 class TestScreenShot(TestCase):
     def setUp(self):
         self.browser = sync(launch(args=['--no-sandbox']))
-        self.target_path = Path(__file__).resolve().parent / 'test.png'
-        if self.target_path.exists():
-            self.target_path.unlink()
+        # A file of its own: tests run in parallel and shared one path in the tests folder
+        self.target_dir = tempfile.TemporaryDirectory()
+        self.target_path = Path(self.target_dir.name) / 'test.png'
 
     def tearDown(self):
-        if self.target_path.exists():
-            self.target_path.unlink()
+        self.target_dir.cleanup()
         sync(self.browser.close())
 
     @sync
@@ -82,9 +82,9 @@ class TestScreenShot(TestCase):
 class TestPDF(TestCase):
     def setUp(self):
         self.browser = sync(launch(args=['--no-sandbox']))
-        self.target_path = Path(__file__).resolve().parent / 'test.pdf'
-        if self.target_path.exists():
-            self.target_path.unlink()
+        # A file of its own: tests run in parallel and shared one path in the tests folder
+        self.target_dir = tempfile.TemporaryDirectory()
+        self.target_path = Path(self.target_dir.name) / 'test.pdf'
 
     @sync
     async def test_pdf(self):
@@ -96,6 +96,5 @@ class TestPDF(TestCase):
         self.assertTrue(self.target_path.stat().st_size >= 800)
 
     def tearDown(self):
-        if self.target_path.exists:
-            self.target_path.unlink()
+        self.target_dir.cleanup()
         sync(self.browser.close())
