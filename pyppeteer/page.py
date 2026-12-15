@@ -87,6 +87,12 @@ def _stream_decode_base64_to_file(b64_string: str, file_obj, chunk_chars: int = 
         file_obj.write(base64.b64decode(carry.encode('ascii'), validate=False))
 
 
+def _ignore_failure(future: 'asyncio.Future') -> None:
+    """Retrieve the outcome of a call nobody waits for, so a failure is not reported as never retrieved."""
+    if not future.cancelled():
+        future.exception()
+
+
 class Page(AsyncIOEventEmitter):
     """Page class.
 
@@ -723,6 +729,18 @@ class Page(AsyncIOEventEmitter):
         if _id == 0:
             # ignore devtools protocol messages
             return
+        if not self.listeners(Events.Page.Console):
+            # Nobody is listening: release what the browser holds for the message and build nothing.
+            # Each argument used to become a handle and a task, on every line a page logs.
+            for arg in event.get('args', []):
+                objectId = arg.get('objectId')
+                if objectId:
+                    try:
+                        released = self._client.send('Runtime.releaseObject', {'objectId': objectId})
+                    except Exception:
+                        return  # the page has gone, and its objects with it
+                    released.add_done_callback(_ignore_failure)
+            return
         context = self._frameManager.executionContextById(_id)
         values: List[JSHandle] = []
         for arg in event.get('args', []):
@@ -780,7 +798,10 @@ class Page(AsyncIOEventEmitter):
     ) -> None:
         if not self.listeners(Events.Page.Console):
             for arg in args:
-                self._client.loop.create_task(arg.dispose())
+                # Only an object is held by the browser. A task was made for every argument, so a
+                # page that logs strings and numbers cost a task each for nothing to release.
+                if arg._remoteObject.get('objectId'):
+                    self._client.loop.create_task(arg.dispose())
             return
 
         textTokens = []
