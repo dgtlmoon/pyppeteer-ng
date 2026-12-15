@@ -296,3 +296,15 @@ async def readProtocolStream(client: CDPSession, handle: str, path: Union[Path, 
     if path:
         Path(path).write_text(result)
     return result
+
+
+def screenshot_options_to_kwargs(options: Dict[str, Any]) -> Dict[str, Any]:
+    """Turn a puppeteer style screenshot options dict into keyword arguments.
+
+    ``screenshot({'path': 'example.png', 'type': 'png'})`` is how puppeteer and pyppeteer 1.x are called,
+    the only name that differs is ``type``, which is ``type_`` here.
+    """
+    kwargs = dict(options)
+    if 'type' in kwargs:
+        kwargs['type_'] = kwargs.pop('type')
+    return kwargs

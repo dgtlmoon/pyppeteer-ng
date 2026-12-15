@@ -3,6 +3,26 @@ History
 
 ## Version 2.0.0
 
+* `page.screenshot()` and `elementHandle.screenshot()` accept one puppeteer style options dict again,
+  `page.screenshot({'path': 'example.png'})`, as well as keyword arguments. The dict was taken as the
+  path and raised `Unsupported screenshot mime type: None`. The README examples now use the keyword
+  form (#6).
+* Typing `(` or `<` with `keyboard.type()` or `keyboard.press()` typed nothing: their key definitions
+  were the two characters `\(` and `\<`, a JavaScript escape copied as is, which also raised a
+  `SyntaxWarning` on Python 3.12+. Shift+Comma was affected the same way.
+* Fix connection being torn down when a console message arrives without a stack trace.
+  `stackTrace` is optional in `Runtime.consoleAPICalled` and is omitted by V8 whenever a
+  console method is invoked with no JavaScript frame on the stack (e.g.
+  `setTimeout(console.debug, 0, x)` or `promise.then(console.debug)`). `Page._onConsoleAPI`
+  and `Worker` indexed the key directly, so the resulting `KeyError` propagated to
+  `Connection._onMessage`, which disposed the whole connection - surfacing as
+  `Navigation failed because browser has disconnected`.
+* Handle two more optional CDP fields: `Fetch.requestPaused.networkId` (uncorrelated paused
+  requests disposed the connection) and `Tracing.tracingComplete.stream` (a missing stream
+  left `Tracing.stop()` awaiting forever).
+* Allow urllib3 2.x (`>=1.25.8,<3`). urllib3 is only used to download Chromium, and the
+  calls involved are unchanged in 2.x; the old `^1.25.8` cap was the sole blocker keeping
+  dependent projects on urllib3 1.x (#1).
 * Bump pyee version, which removes support for Python 3.7
 * Bumped included browser version to revision 1181205. It may not match the base p*u*ppeteer version, but at least it runs
 * Fix invalid escape sequence (#453)

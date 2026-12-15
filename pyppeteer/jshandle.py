@@ -388,7 +388,7 @@ class ElementHandle(JSHandle):
 
     async def screenshot(
         self,
-        path: Union[str, Path] = None,
+        path: Optional[Union[str, Path, Dict[str, Any]]] = None,
         type_: str = 'png',  # png or jpeg
         quality: int = None,  # 0 to 100
         fullPage: bool = False,
@@ -400,8 +400,10 @@ class ElementHandle(JSHandle):
         If the element is detached from DOM, this method raises an
         ``ElementHandleError``.
 
-        Available options are same as :meth:`pyppeteer.page.Page.screenshot`.
+        Available options are same as :meth:`pyppeteer.page.Page.screenshot`, except ``clip``.
         """
+        if isinstance(path, dict):
+            return await self.screenshot(**helpers.screenshot_options_to_kwargs(path))
 
         needsViewportReset = False
         boundingBox = await self.boundingBox()
