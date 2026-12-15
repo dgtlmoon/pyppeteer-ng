@@ -90,6 +90,28 @@ class TestClose:
         await isolated_page.close()
         assert isolated_page.isClosed
 
+    @sync
+    async def test_closed_as_soon_as_close_returns(self, isolated_page):
+        """The browser's "destroyed" event and its answer to the close can be read in one go."""
+        connection = isolated_page._client._connection
+        send = connection.send
+        closes = []
+        isolated_page.on('close', lambda: closes.append(isolated_page.isClosed))
+
+        async def answered_together_with_the_event(method, params=None):
+            if method != 'Target.closeTarget':
+                return await send(method, params)
+            isolated_page._target._closedCallback()
+            return {}
+
+        connection.send = answered_together_with_the_event
+        try:
+            await isolated_page.close()
+            assert isolated_page.isClosed
+            assert closes == [True], 'the close event is emitted once'
+        finally:
+            del connection.send
+
 
 class TestBrowserContextOverridePermissions:
     @staticmethod

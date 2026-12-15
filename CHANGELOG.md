@@ -3,6 +3,9 @@ History
 
 ## Version 2.0.0
 
+* `page.close()` could return with `page.isClosed` still `False`, when the browser's "target destroyed"
+  event and its answer to the close were read together. The page is marked closed before `close()` returns,
+  and `isClosed` is already `True` inside a `close` event listener.
 * **Requires `websockets` 15 or newer** (was `>=10.1,<11`, a release from 2022 with no wheels for Python
   3.13 or 3.14, and a pin that could not be installed beside packages needing a current one). The
   connection uses the current asyncio client in place of the deprecated legacy one.

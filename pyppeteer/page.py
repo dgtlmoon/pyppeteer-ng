@@ -228,11 +228,13 @@ class Page(AsyncIOEventEmitter):
         client.on('Log.entryAdded', lambda event: self._onLogEntryAdded(event))
         client.on('Page.fileChooserOpened', lambda event: self._onFileChooser(event))
 
-        def closed(*_: Any) -> None:
-            self.emit(Events.Page.Close)
-            self._closed = True
+        self._target._isClosedPromise.add_done_callback(self._markClosed)
 
-        self._target._isClosedPromise.add_done_callback(closed)
+    def _markClosed(self, *_: Any) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        self.emit(Events.Page.Close)
 
     async def _initialize(self) -> None:
         await asyncio.gather(
@@ -1595,6 +1597,11 @@ class Page(AsyncIOEventEmitter):
         else:
             await conn.send('Target.closeTarget', {'targetId': self._target._targetId})
             await self._target._isClosedPromise
+            # Not left to the callback on that promise: when the browser's "target destroyed" event
+            # and its answer to closeTarget are read together, the promise is already done here,
+            # this carries straight on and the callback has not run yet, so close() returned with
+            # isClosed still False.
+            self._markClosed()
 
     @property
     def isClosed(self) -> bool:
