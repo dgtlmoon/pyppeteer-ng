@@ -19,6 +19,8 @@ A maintained fork of [pyppeteer](https://github.com/pyppeteer/pyppeteer), the un
 
 This port is maintained by the good people at changedetection.io - the number one solution for <a href="https://changedetection.io">web page change detection and notification</a>
 
+This library is used in changedetection.io to talk to <a href="https://github.com/dgtlmoon/sockpuppetbrowser/">sockpuppetbrowser</a>, its scaling Chrome proxy server.
+
 The original repository seems to be unmaintained.
 
 ## Installation
