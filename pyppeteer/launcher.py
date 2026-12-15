@@ -50,6 +50,7 @@ class BrowserRunner:
         self._altered_sighandlers: Set[int] = set()
         self._closed = True
         self.dumpio = False
+        self._atexit_handler: Optional[Any] = None
 
     def start(self, **kwargs: LaunchOptions) -> None:
         process_opts = {}
@@ -74,8 +75,11 @@ class BrowserRunner:
 
         # ignore args from signals
         def close_proc_wrapper(*_: Any) -> None:
-            asyncio.get_event_loop().run_until_complete(self._close_proc())
+            # Synchronous on purpose: this runs at interpreter exit or inside a signal handler, where
+            # there may be no event loop to use or it is already running.
+            self.kill()
 
+        self._atexit_handler = close_proc_wrapper
         if kwargs.get('autoClose'):
             atexit.register(close_proc_wrapper)
         if kwargs.get('handleSIGINT'):
@@ -90,49 +94,51 @@ class BrowserRunner:
                 signal(SIGHUP, close_proc_wrapper)
                 self._altered_sighandlers.add(SIGHUP)
             else:
-                logger.warning(f'SIGHUP is not available on win32')
-
-    async def _close_proc(self) -> None:
-        if not self._closed:
-            if self.connection and self.connection._connected:
-                await self.connection.send('Browser.close')
-                await self.connection.dispose()
-            if self.temp_dir:
-                self._wait_for_proc_to_close()
-                self.temp_dir.cleanup()
-
-    def _wait_for_proc_to_close(self) -> None:
-        if self.proc is not None and self.proc.poll() is None and not self._closed:
-            try:
-                self.proc.terminate()
-                self.proc.wait()
-            except Exception as e:
-                logger.warning(f'error occurred on proc close: {e}')
+                logger.warning('SIGHUP is not available on win32')
 
     async def close(self) -> None:
-        if not self._closed:
-            self._restore_default_signal_handlers()
-            if self.temp_dir:
-                self.kill()
-            elif self.connection:
-                try:
+        """Close the browser: ask it to quit, make sure its process is gone, remove a temporary profile."""
+        if self._closed:
+            return
+        if self.temp_dir:
+            # Nothing in a temporary profile is worth a graceful shutdown
+            self.kill()
+        else:
+            try:
+                if self.connection and self.connection._connected:
                     await self.connection.send('Browser.close')
-                except Exception as e:
-                    logger.error(f'An exception occurred: {e}')
-                    self.kill()
-            self._closed = True  # Mark as closed before calling _close_proc to avoid double-close
-        return await self._close_proc()
+            except Exception as e:
+                logger.error(f'An exception occurred: {e}')
+            self._wait_for_proc_to_close()
+            self.kill()
+        if self.connection and self.connection._connected:
+            with suppress(Exception):
+                await self.connection.dispose()
+
+    def _wait_for_proc_to_close(self, timeout: float = 10) -> None:
+        """Give the browser time to exit by itself after Browser.close, kill() deals with one that does not."""
+        if self.proc is not None and self.proc.poll() is None:
+            with suppress(subprocess.TimeoutExpired):
+                self.proc.wait(timeout=timeout)
 
     def kill(self) -> None:
-        if self.proc and not self._closed and self.proc.returncode is not None:
-            self._restore_default_signal_handlers()
+        """Make sure the browser process is gone and its temporary profile removed. Safe to call twice."""
+        if self._closed:
+            return
+        self._closed = True
+        self._restore_default_signal_handlers()
+        atexit.unregister(self._atexit_handler)
+        if self.proc is not None and self.proc.poll() is None:
             try:
                 self.proc.kill()
                 if sys.platform.startswith('win'):
                     subprocess.Popen(['taskkill', '/PID', str(self.proc.pid), '/F'], shell=True).communicate()
-
+                self.proc.wait(timeout=10)
             except Exception as e:
                 logger.warning(f'Exception occurred while killing process {e}')
+        if self.proc is not None and self.proc.stdout is not None:
+            with suppress(Exception):
+                self.proc.stdout.close()
         try:
             if self.temp_dir:
                 self.temp_dir.cleanup()
@@ -383,7 +389,7 @@ class ChromeLauncher(BaseBrowserLauncher):
             handleSIGTERM=handleSIGTERM,
             env=env,
             dumpio=dumpio,
-            autoClose=kwargs.get('autoClose'),
+            autoClose=kwargs.get('autoClose', True),
         )
 
         try:
@@ -646,6 +652,7 @@ class FirefoxLauncher(BaseBrowserLauncher):
             dumpio=dumpio,
             env=env,
             pipe=pipe,
+            autoClose=kwargs.get('autoClose', True),
         )
 
         try:

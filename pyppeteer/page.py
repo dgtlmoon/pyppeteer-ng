@@ -1506,24 +1506,33 @@ class Page(AsyncIOEventEmitter):
             },
         )
 
-        # MEMORY LEAK FIX: Stream base64 decoding for PDFs (can be very large)
-        b64_str = result.get('data', '')
-        del result  # Free the result dict immediately
-
+        # The PDF comes back as a stream handle (transferMode ReturnAsStream) and is read in chunks, so a
+        # large document is never held as one base64 string. Older browsers answer with 'data' instead.
         if path:
-            # Stream directly to file
             with open(path, 'wb') as f:
-                _stream_decode_base64_to_file(b64_str, f)
-            del b64_str
+                await self._writePdfTo(result, f)
             return b''
-        else:
-            # Stream to in-memory buffer
-            buffer = io.BytesIO()
-            _stream_decode_base64_to_file(b64_str, buffer)
-            del b64_str
-            pdf_bytes = buffer.getvalue()
-            buffer.close()
-            return pdf_bytes
+
+        buffer = io.BytesIO()
+        await self._writePdfTo(result, buffer)
+        pdf_bytes = buffer.getvalue()
+        buffer.close()
+        return pdf_bytes
+
+    async def _writePdfTo(self, result: Dict[str, Any], file_obj: Any) -> None:
+        handle = result.get('stream')
+        if not handle:
+            _stream_decode_base64_to_file(result.get('data', ''), file_obj)
+            return
+        try:
+            eof = False
+            while not eof:
+                response = await self._client.send('IO.read', {'handle': handle})
+                data = response.get('data', '')
+                file_obj.write(base64.b64decode(data) if response.get('base64Encoded') else data.encode())
+                eof = response.get('eof', False)
+        finally:
+            await self._client.send('IO.close', {'handle': handle})
 
     @property
     async def title(self) -> str:

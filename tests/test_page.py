@@ -115,11 +115,13 @@ class TestBrowserContextOverridePermissions:
 
     @sync
     async def test_grant_permission_when_overridden(self, isolated_page, isolated_context, server):
+        await isolated_page.goto(server.empty_page)
         await isolated_context.overridePermissions(server.empty_page, ['geolocation'])
         assert await self.get_permission_state(isolated_page, 'geolocation') == 'granted'
 
     @sync
     async def test_reset_permissions(self, isolated_page, isolated_context, server):
+        await isolated_page.goto(server.empty_page)
         await isolated_context.overridePermissions(server.empty_page, ['geolocation'])
         assert await self.get_permission_state(isolated_page, 'geolocation') == 'granted'
         await isolated_context.clearPermissionOverrides()

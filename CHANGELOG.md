@@ -3,6 +3,14 @@ History
 
 ## Version 2.0.0
 
+* `page.pdf()` produced an empty PDF: the document was requested as a stream but the stream was never
+  read. It is now read in chunks, to the file when `path` is given.
+* The `popup` event carried the page that opened the popup instead of the popup itself.
+* `page.evaluate()` raised when the result cannot be serialised (for example `window.open()` returning
+  a Window), it now returns `None` as puppeteer returns `undefined`.
+* A browser that was launched and never closed kept running after the script ended: `autoClose` is on
+  by default again, and closing or killing the browser no longer depends on an event loop being
+  available at interpreter exit or in a signal handler.
 * `browser.pages` was a property returning a coroutine, it is now the method `await browser.pages()`,
   as in puppeteer and as `browserContext.pages()` already was. Code using `await browser.pages` needs
   the parentheses added.

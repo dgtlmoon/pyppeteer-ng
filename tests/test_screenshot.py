@@ -2,9 +2,11 @@
 # -*- coding: utf-8 -*-
 
 import base64
+import io
 from pathlib import Path
 from unittest import TestCase
 
+from PIL import Image
 from syncer import sync
 
 from pyppeteer import launch
@@ -12,6 +14,12 @@ from pyppeteer import launch
 root_path = Path(__file__).resolve().parent
 blank_png_path = root_path / 'blank_800x600.png'
 blank_pdf_path = root_path / 'blank.pdf'
+
+
+def same_image(png_bytes: bytes, sample_path: Path) -> bool:
+    """Compare the pixels, not the file: browsers differ in the PNG chunks they write for the same picture."""
+    with Image.open(io.BytesIO(png_bytes)) as result, Image.open(sample_path) as sample:
+        return result.size == sample.size and result.convert('RGBA').tobytes() == sample.convert('RGBA').tobytes()
 
 
 class TestScreenShot(TestCase):
@@ -35,20 +43,14 @@ class TestScreenShot(TestCase):
         await page.screenshot(**options)
         self.assertTrue(self.target_path.exists())
 
-        with self.target_path.open('rb') as f:
-            result = f.read()
-        with blank_png_path.open('rb') as f:
-            sample = f.read()
-        self.assertEqual(result, sample)
+        self.assertTrue(same_image(self.target_path.read_bytes(), blank_png_path))
 
     @sync
     async def test_screenshot_binary(self):
         page = await self.browser.newPage()
         await page.goto('about:blank')
         result = await page.screenshot()
-        with blank_png_path.open('rb') as f:
-            sample = f.read()
-        self.assertEqual(result, sample)
+        self.assertTrue(same_image(result, blank_png_path))
 
     @sync
     async def test_screenshot_base64(self):
@@ -56,14 +58,12 @@ class TestScreenShot(TestCase):
         await page.goto('about:blank')
         options = {'encoding': 'base64'}
         result = await page.screenshot(**options)
-        with blank_png_path.open('rb') as f:
-            sample = f.read()
-        self.assertEqual(base64.b64decode(result), sample)
+        self.assertTrue(same_image(base64.b64decode(result), blank_png_path))
 
     @sync
     async def test_screenshot_element(self):
         page = await self.browser.newPage()
-        await page.goto('http://example.com')
+        await page.setContent('<h1>Hello</h1>')
         element = await page.J('h1')
         options = {'path': str(self.target_path)}
         self.assertFalse(self.target_path.exists())

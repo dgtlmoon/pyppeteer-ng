@@ -72,8 +72,9 @@ class ExecutionContext:
                     },
                 )
             except Exception as e:
-                exceptionDetails = rewriteError(e)
-                raise type(e)(f'Evaluation failed: {helpers.getExceptionMessage(exceptionDetails)}')
+                # A value that cannot be serialised (window.open() returns a Window) is undefined, as in
+                # puppeteer; anything else is raised again by rewriteError.
+                remoteObject = rewriteError(e)
         else:
             try:
                 remoteObject = await self._client.send(
@@ -88,8 +89,9 @@ class ExecutionContext:
                     },
                 )
             except Exception as e:
-                exceptionDetails = rewriteError(e)
-                raise type(e)(f'Evaluation failed: {helpers.getExceptionMessage(exceptionDetails)}')
+                # A value that cannot be serialised (window.open() returns a Window) is undefined, as in
+                # puppeteer; anything else is raised again by rewriteError.
+                remoteObject = rewriteError(e)
 
         exceptionDetails = remoteObject.get('exceptionDetails')
         if exceptionDetails:

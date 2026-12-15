@@ -62,7 +62,7 @@ class TestJSHandle:
 
     @sync
     async def test_get_properties(self):
-        handle1 = await self.page.evaluateHandle('{foo: "bar"}')
+        handle1 = await self.page.evaluateHandle('() => ({foo: "bar"})')
         properties = await handle1.getProperties()
         foo = properties.get('foo')
         assert foo
