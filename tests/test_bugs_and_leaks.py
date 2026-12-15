@@ -12,7 +12,7 @@ import pytest
 from pyppeteer.errors import TimeoutError
 from pyppeteer.events import Events
 from pyppeteer.helpers import valueFromRemoteObject, waitForEvent
-from pyppeteer.launcher import waitForWSEndpoint
+from pyppeteer.launcher import BrowserRunner, waitForWSEndpoint
 from pyppeteer.task_queue import TaskQueue
 from syncer import sync
 
@@ -164,3 +164,22 @@ def test_browser_output_is_drained():
         [sys.executable, str(script)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60, env=env
     )
     assert result.returncode == 0, result.stdout.decode()[-2000:]
+
+
+def test_kill_does_not_wait_for_the_browsers_children():
+    """A child of the browser can keep its output pipe open after the browser itself is gone."""
+    fake_browser = (
+        'import subprocess, sys, time\n'
+        'subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])\n'
+        'print("DevTools listening on ws://127.0.0.1:1/devtools/browser/x", flush=True)\n'
+        'time.sleep(60)\n'
+    )
+    runner = BrowserRunner(sys.executable, ['-c', fake_browser])
+    runner.start()
+    waitForWSEndpoint(runner.proc, 10_000, 'test')
+    runner._start_reading_output()
+    time.sleep(0.2)
+    started = time.perf_counter()
+    runner.kill()
+    assert time.perf_counter() - started < 3
+    assert runner.proc.poll() is not None

@@ -51,6 +51,7 @@ class BrowserRunner:
         self._closed = True
         self.dumpio = False
         self._atexit_handler: Optional[Any] = None
+        self._output_thread: Optional[threading.Thread] = None
 
     def start(self, **kwargs: LaunchOptions) -> None:
         process_opts = {}
@@ -96,6 +97,30 @@ class BrowserRunner:
             else:
                 logger.warning('SIGHUP is not available on win32')
 
+    def _start_reading_output(self) -> None:
+        # Keep reading the browser's output for as long as it runs. Nobody read the pipe after the
+        # endpoint was found unless dumpio was on, so a browser that logs enough fills it and stalls.
+        if self.proc.stdout:
+            dumpio = self.dumpio
+            stdout = self.proc.stdout
+
+            def drain_output() -> None:
+                try:
+                    for line in iter(stdout.readline, b''):
+                        if dumpio:
+                            sys.stderr.write(line.decode(errors='replace'))
+                            sys.stderr.flush()
+                except Exception:
+                    pass  # Process may have terminated
+                finally:
+                    # Closed here, at end of output: closing it from another thread waits for this
+                    # read to return, which is only once the browser's child processes are gone too.
+                    with suppress(Exception):
+                        stdout.close()
+
+            self._output_thread = threading.Thread(target=drain_output, daemon=True)
+            self._output_thread.start()
+
     async def close(self) -> None:
         """Close the browser: ask it to quit, make sure its process is gone, remove a temporary profile."""
         if self._closed:
@@ -136,7 +161,8 @@ class BrowserRunner:
                 self.proc.wait(timeout=10)
             except Exception as e:
                 logger.warning(f'Exception occurred while killing process {e}')
-        if self.proc is not None and self.proc.stdout is not None:
+        if self.proc is not None and self.proc.stdout is not None and self._output_thread is None:
+            # Nothing is reading it (the browser never got as far as its endpoint), so close it here
             with suppress(Exception):
                 self.proc.stdout.close()
         try:
@@ -169,22 +195,7 @@ class BrowserRunner:
             raise RuntimeError('class process not initialized (self.proc = None)')
         browser_ws_endpoint = waitForWSEndpoint(self.proc, timeout, preferredRevision, self.dumpio)
 
-        # Keep reading the browser's output for as long as it runs. Nobody read the pipe after the
-        # endpoint was found unless dumpio was on, so a browser that logs enough fills it and stalls.
-        if self.proc.stdout:
-            dumpio = self.dumpio
-            stdout = self.proc.stdout
-
-            def drain_output() -> None:
-                try:
-                    for line in iter(stdout.readline, b''):
-                        if dumpio:
-                            sys.stderr.write(line.decode(errors='replace'))
-                            sys.stderr.flush()
-                except Exception:
-                    pass  # Process may have terminated, or the pipe was closed by kill()
-
-            threading.Thread(target=drain_output, daemon=True).start()
+        self._start_reading_output()
 
         transport = await WebsocketTransport.create(uri=browser_ws_endpoint)
         self.connection = Connection(url=browser_ws_endpoint, transport=transport, delay=slowMo)
