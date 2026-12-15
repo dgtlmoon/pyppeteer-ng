@@ -3,6 +3,11 @@ History
 
 ## Version 2.0.0
 
+* CPU: console output of a page that nobody listens to no longer builds a handle and a task for every
+  argument of every line. Plain values cost nothing and an object costs the one call that releases it,
+  about a quarter less CPU on a page that logs heavily.
+* Failing to release an object of a page that has navigated or closed was logged as an error, it is a
+  debug message.
 * New `protocolTimeout` option for `launch()` and `connect()`, in milliseconds, default 120000: a protocol
   call the browser has not answered in that time raises `pyppeteer.errors.TimeoutError` instead of waiting
   forever (a renderer held by a runaway script, a connection that died silently). Only that call fails, the
