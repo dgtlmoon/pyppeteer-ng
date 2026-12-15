@@ -3,6 +3,13 @@ History
 
 ## Version 2.0.0
 
+* **Requires `websockets` 15 or newer** (was `>=10.1,<11`, a release from 2022 with no wheels for Python
+  3.13 or 3.14, and a pin that could not be installed beside packages needing a current one). The
+  connection uses the current asyncio client in place of the deprecated legacy one.
+  If you catch the error of a refused connection: a browser endpoint answering with an HTTP error now
+  raises `websockets.exceptions.InvalidStatus` (status in `.response.status_code`) where it raised
+  `InvalidStatusCode` (`.status_code`). `InvalidURI` and `ConnectionRefusedError` are unchanged.
+  The endpoint is never reached through a proxy taken from the environment.
 * CPU: console output of a page that nobody listens to no longer builds a handle and a task for every
   argument of every line. Plain values cost nothing and an object costs the one call that releases it,
   about a quarter less CPU on a page that logs heavily.

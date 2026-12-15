@@ -2,13 +2,14 @@ import asyncio
 import logging
 from typing import Any, AsyncIterable, Callable, Iterable, Optional, Union
 
-from websockets import Data, WebSocketClientProtocol, connect
+from websockets import Data
+from websockets.asyncio.client import ClientConnection, connect
 
 logger = logging.getLogger(__name__)
 
 
 class WebsocketTransport:
-    def __init__(self, ws: WebSocketClientProtocol, loop: asyncio.AbstractEventLoop = None):
+    def __init__(self, ws: ClientConnection, loop: asyncio.AbstractEventLoop = None):
         self.onmessage: Optional[Callable[[str], Any]] = None
         self.onclose: Optional[Callable[[], Any]] = None
         self.ws = ws
@@ -23,8 +24,10 @@ class WebsocketTransport:
         # Track socket state
         self._socket_open = True
 
-        # Setup socket state monitoring
-        self.ws.connection_lost_waiter.add_done_callback(self._handle_connection_lost)
+        # Setup socket state monitoring: one waiter that finishes when the connection is gone,
+        # however that happened. Its outcome is of no interest, only that it ended.
+        self._closed_waiter = asyncio.ensure_future(self.ws.wait_closed())
+        self._closed_waiter.add_done_callback(self._handle_connection_lost)
 
     @classmethod
     async def create(cls, uri: str, loop: asyncio.AbstractEventLoop = None) -> 'WebsocketTransport':
@@ -33,18 +36,22 @@ class WebsocketTransport:
             # chrome doesn't respond to pings
             # todo: remove note after websockets release
             # waiting on websockets to release new version where ping_interval is typed correctly
-            ping_interval=None,  # type: ignore
+            ping_interval=None,
             max_size=256 * 1024 * 1024,  # 256Mb
-            # Note: 'loop' parameter was removed in websockets 10.0
             close_timeout=5,
             # todo check if speed is affected
             # note: seems to work w/ compression
             compression=None,
+            # The endpoint is the browser's own, usually on this machine: never by way of a proxy
+            # taken from the environment, which websockets does by default since version 15
+            proxy=None,
         )
         return cls(connection, loop)
 
     def _handle_connection_lost(self, future):
         """Called when the underlying websocket connection is lost."""
+        if not future.cancelled():
+            future.exception()  # retrieved, so it is never reported as lost
         self._socket_open = False
         if not self._closed and self.onclose:
             # Schedule onclose callback
