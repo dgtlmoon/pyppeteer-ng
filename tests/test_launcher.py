@@ -452,7 +452,7 @@ class TestClose(unittest.TestCase):
         wsEndPoint = proc.stdout.decode().strip()
         # chrome should be already closed, so fail to connect websocket
         with pytest.raises((OSError, Exception)):
-            await websockets.connect(wsEndPoint)
+            await websockets.connect(wsEndPoint, proxy=None)
 
 
 class TestEventLoop(unittest.TestCase):

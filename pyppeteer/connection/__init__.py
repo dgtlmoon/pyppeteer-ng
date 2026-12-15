@@ -151,6 +151,11 @@ class Connection(AsyncIOEventEmitter):
             raise
             
         except Exception as excpt:
+            if self.loop.is_closed():
+                # The application closed its event loop with the connection still open: there is
+                # nothing left to run a clean-up on, and nothing to report
+                self._connected = False
+                return
             # Handle unexpected errors
             logger.error(f"Error in connection receive loop: {excpt}")
             if self._connected and not self._closed:
