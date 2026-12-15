@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Tall animated page</title>
+<style>
+  body { margin: 0; }
+  .band { height: 10000px; }
+  #header { position: fixed; top: 0; left: 0; right: 0; height: 40px; background: rgb(0, 0, 0); }
+  #spinner { position: absolute; top: 12000px; left: 0; width: 50px; height: 50px; background: rgb(255, 255, 0);
+             animation: slide 0.3s linear infinite alternate; }
+  @keyframes slide { from { transform: translateX(0); } to { transform: translateX(300px); } }
+</style>
+</head>
+<body>
+<div id="header"></div>
+<div class="band" style="background: rgb(255, 0, 0)">The tall page text is here</div>
+<div class="band" style="background: rgb(0, 255, 0)"></div>
+<div class="band" style="background: rgb(0, 0, 255)"></div>
+<div id="spinner"></div>
+<script>
+  // Never stops repainting: a frame counter driven by requestAnimationFrame plus a busy timer
+  window.frames_drawn = 0;
+  const mover = document.createElement('div');
+  mover.style.cssText = 'position:absolute;top:25000px;left:0;width:20px;height:20px;background:rgb(255,255,255)';
+  document.body.appendChild(mover);
+  function draw() {
+    window.frames_drawn++;
+    mover.style.left = (window.frames_drawn % 200) + 'px';
+    requestAnimationFrame(draw);
+  }
+  requestAnimationFrame(draw);
+  setInterval(() => { window.ticks = (window.ticks || 0) + 1; }, 10);
+</script>
+</body>
+</html>

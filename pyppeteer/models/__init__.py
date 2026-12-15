@@ -21,6 +21,7 @@ class BrowserOptions(TypedDict, total=False):
     ignoreHTTPSErrors: bool
     defaultViewport: Protocol.Page.Viewport
     slowMo: float
+    protocolTimeout: float
 
 
 class ChromeArgOptions(TypedDict, total=False):

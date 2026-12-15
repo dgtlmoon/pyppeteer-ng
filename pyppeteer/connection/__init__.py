@@ -2,12 +2,12 @@ import asyncio
 import json
 import logging
 import sys
-from typing import Any, Awaitable, Dict
+from typing import Any, Awaitable, Dict, Optional
 
 import websockets
 from pyee.asyncio import AsyncIOEventEmitter
 
-from pyppeteer.errors import NetworkError
+from pyppeteer.errors import NetworkError, TimeoutError
 from pyppeteer.events import Events
 from pyppeteer.websocket_transport import WebsocketTransport
 
@@ -22,6 +22,9 @@ logger = logging.getLogger(__name__)
 # 32x the cost of being filtered at the level check) and meant that any app attaching
 # a root DEBUG handler would repr() multi-megabyte screenshot payloads.
 logger_connection = logging.getLogger(__name__ + '.Connection')
+
+# Milliseconds the browser gets to answer one protocol call
+DEFAULT_PROTOCOL_TIMEOUT = 120_000
 
 
 class TargetInfo(TypedDict, total=False):
@@ -50,18 +53,28 @@ class Connection(AsyncIOEventEmitter):
     """Connection management class."""
 
     def __init__(
-        self, url: str, transport: WebsocketTransport, delay: float = 0, loop: asyncio.AbstractEventLoop = None,
+        self,
+        url: str,
+        transport: WebsocketTransport,
+        delay: float = 0,
+        loop: asyncio.AbstractEventLoop = None,
+        protocolTimeout: Optional[float] = DEFAULT_PROTOCOL_TIMEOUT,
     ) -> None:
         """Make connection.
 
         :arg str url: WebSocket url to connect devtool.
         :arg int delay: delay to wait before processing received messages.
+        :arg protocolTimeout: milliseconds the browser has to answer one protocol call, after which
+            the call raises :class:`pyppeteer.errors.TimeoutError`. ``0`` or ``None`` waits forever.
         """
         super().__init__()
         self._url = url
         self._lastId = 0
         self._callbacks: Dict[int, asyncio.Future] = {}
         self._delay = delay / 1000
+        self._protocolTimeout = (protocolTimeout or 0) / 1000
+        self._protocolTimeoutHandle: Optional[asyncio.TimerHandle] = None
+        self._protocolTimeoutAt = 0.0
 
         self._transport = transport
 
@@ -166,26 +179,44 @@ class Connection(AsyncIOEventEmitter):
         # If not connected after maximum wait, fail rather than continuing
         if not self._connected:
             logger.error('Failed to send message: connection not established')
-            callback = self._callbacks.get(msg['id'], None)
-            if callback and not callback.done():
-                callback.set_exception(ConnectionError('Connection not established'))
+            self._failCall(msg, ConnectionError('Connection not established'))
             return
-            
+
         try:
             remove_none_items_inplace(msg)
             msg_to_send = json.dumps(msg)
+        except Exception as e:
+            # Parameters that cannot be sent: only this call fails, the connection is fine
+            self._failCall(msg, e)
+            return
+
+        try:
             await self.connection.send(msg_to_send)
             logger_connection.debug('SEND ▶ %s', msg_to_send)
-        except (websockets.ConnectionClosed, ConnectionResetError) as e:
+        except Exception as e:
+            # Any failure to write means the connection is gone. Only websockets' own "closed"
+            # errors were handled, so the transport's ConnectionError was lost in this task and
+            # the caller waited forever for an answer to a message that was never sent.
             logger.error(f'Connection unexpectedly closed during send: {e}')
             # Mark as disconnected immediately to stop other operations
             self._connected = False
-            callback = self._callbacks.get(msg['id'], None)
-            if callback and not callback.done():
-                callback.set_exception(ConnectionError(f'Connection closed during send: {e}'))
+            self._failCall(msg, ConnectionError(f'Connection closed during send: {e}'))
             # Only dispose if not already disposing
             if not self._closed:
                 await self.dispose(reason=f"Connection closed during send: {e}")
+
+    def _failCall(self, msg: Message, error: Exception) -> None:
+        """Fail the caller of a message that could not be sent, a session's calls are kept by the session."""
+        callbacks = self._callbacks
+        sessionId = msg.get('sessionId')  # type: ignore
+        if sessionId:
+            session = self._sessions.get(sessionId)
+            if session is None:
+                return
+            callbacks = session._callbacks
+        callback = callbacks.pop(msg['id'], None)
+        if callback and not callback.done():
+            callback.set_exception(error)
 
     def send(self, method: str, params: dict = None) -> Awaitable:
         """Send message via the connection."""
@@ -197,7 +228,43 @@ class Connection(AsyncIOEventEmitter):
         callback.error: Exception = NetworkError()  # type: ignore
         callback.method: str = method  # type: ignore
         self._callbacks[id_] = callback
+        self._expectAnswer(callback)
         return callback
+
+    def _expectAnswer(self, callback: asyncio.Future) -> None:
+        """Give a call its deadline. One timer serves every pending call of the connection and its sessions."""
+        if not self._protocolTimeout:
+            return
+        callback.deadline = self.loop.time() + self._protocolTimeout  # type: ignore
+        if self._protocolTimeoutHandle is None:
+            self._protocolTimeoutAt = callback.deadline  # type: ignore
+            self._protocolTimeoutHandle = self.loop.call_at(self._protocolTimeoutAt, self._failOverdueCalls)
+
+    def _failOverdueCalls(self) -> None:
+        self._protocolTimeoutHandle = None
+        now = self.loop.time()
+        earliest = None
+        for callbacks in [self._callbacks] + [session._callbacks for session in self._sessions.values()]:
+            for id_, callback in list(callbacks.items()):
+                deadline = getattr(callback, 'deadline', None)
+                if callback.done():
+                    # Cancelled by its caller (asyncio.wait_for) and never answered
+                    del callbacks[id_]
+                elif deadline is None:
+                    continue
+                elif deadline <= now:
+                    del callbacks[id_]
+                    callback.set_exception(
+                        TimeoutError(
+                            f'Protocol error ({callback.method}): no answer from the browser within '  # type: ignore
+                            f'{self._protocolTimeout * 1000:.0f}ms (protocolTimeout).'
+                        )
+                    )
+                elif earliest is None or deadline < earliest:
+                    earliest = deadline
+        if earliest is not None and not self._closed:
+            self._protocolTimeoutAt = earliest
+            self._protocolTimeoutHandle = self.loop.call_at(earliest, self._failOverdueCalls)
 
     def _rawSend(self, message: Message) -> int:
         self._lastId += 1
@@ -208,13 +275,20 @@ class Connection(AsyncIOEventEmitter):
 
     async def _onMessage(self, msg: str) -> None:
         """Process a received message and dispatch it to the appropriate handler."""
+        # Check connection state before processing
+        if not self._connected or self._closed:
+            logger_connection.debug(f'Ignoring message received after connection closed: {msg[:100]}...')
+            return
+
         try:
-            # Check connection state before processing
-            if not self._connected or self._closed:
-                logger_connection.debug(f'Ignoring message received after connection closed: {msg[:100]}...')
-                return
-                
             loaded_msg: Message = json.loads(msg)
+        except Exception as e:
+            # Not a protocol message at all: the stream itself cannot be trusted any more
+            logger.error(f"Undecodable message from the browser, closing the connection: {e}")
+            self.loop.create_task(self.dispose(reason=f"Error processing message: {e}"))
+            return
+
+        try:
             if self._delay:
                 await asyncio.sleep(self._delay)
             logger_connection.debug('◀ RECV %s', loaded_msg)
@@ -240,23 +314,24 @@ class Connection(AsyncIOEventEmitter):
                     session._onMessage(loaded_msg)
             elif loaded_msg.get('id'):
                 # Callbacks could be all rejected if someone has called `.dispose()`
-                callback = self._callbacks.get(loaded_msg['id'])
-                if callback:
+                callback = self._callbacks.pop(loaded_msg['id'], None)
+                # Not there: it timed out. Done: its caller gave up on it (asyncio.wait_for cancels
+                # the future). Either way the answer is dropped, setting a finished future raises
+                # and took the whole connection down.
+                if callback and not callback.done():
                     if loaded_msg.get('error'):
                         callback.set_exception(createProtocolError(callback.error, callback.method, loaded_msg))
                     else:
                         callback.set_result(loaded_msg.get('result'))
-                    del self._callbacks[loaded_msg['id']]
             else:
                 self.emit(loaded_msg['method'], loaded_msg['params'])
-        except Exception as e:
-            # Never crash the message handler
-            logger.error(f"Error processing message: {e}")
-            # If we hit a JSON parsing error or other issue,
-            # it might indicate a corrupted connection
-            if not self._closed:
-                # Schedule connection disposal on a new task to avoid blocking current flow
-                self.loop.create_task(self.dispose(reason=f"Error processing message: {e}"))
+        except Exception:
+            # One event that a handler could not deal with. The connection is healthy and every
+            # other tab shares it: this used to dispose it, so a single unexpected field in a
+            # single event lost every open page. The event is dropped and reported instead.
+            logger.exception(
+                'Error handling %s from the browser, the event is dropped', loaded_msg.get('method') or 'a reply'
+            )
 
     async def _onClose(self) -> None:
         # Use atomic state change to prevent race conditions
@@ -266,6 +341,9 @@ class Connection(AsyncIOEventEmitter):
         # Mark as closed immediately to prevent duplicate cleanups
         self._closed = True
         self._connected = False
+        if self._protocolTimeoutHandle is not None:
+            self._protocolTimeoutHandle.cancel()
+            self._protocolTimeoutHandle = None
         
         # Clear event handlers first to prevent callbacks during cleanup
         if hasattr(self, '_transport') and self._transport:
