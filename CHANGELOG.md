@@ -3,6 +3,10 @@ History
 
 ## Version 2.0.0
 
+* `page.screenshot()` and `elementHandle.screenshot()` accept one puppeteer style options dict again,
+  `page.screenshot({'path': 'example.png'})`, as well as keyword arguments. The dict was taken as the
+  path and raised `Unsupported screenshot mime type: None`. The README examples now use the keyword
+  form (#6).
 * Fix connection being torn down when a console message arrives without a stack trace.
   `stackTrace` is optional in `Runtime.consoleAPICalled` and is omitted by V8 whenever a
   console method is invoked with no JavaScript frame on the stack (e.g.

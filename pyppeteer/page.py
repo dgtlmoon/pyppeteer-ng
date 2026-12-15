@@ -1177,7 +1177,7 @@ class Page(AsyncIOEventEmitter):
 
     async def screenshot(
         self,
-        path: Optional[Union[str, Path]] = None,
+        path: Optional[Union[str, Path, Dict[str, Any]]] = None,
         type_: str = 'png',  # png or jpeg
         quality: int = None,  # 0 to 100
         fullPage: bool = False,
@@ -1186,6 +1186,10 @@ class Page(AsyncIOEventEmitter):
         encoding: str = 'binary',
     ) -> Union[bytes, str]:
         """Take a screen shot.
+
+        The options are keyword arguments, ``page.screenshot(path='example.png')``. A single dict of them as
+        puppeteer takes it also works, ``page.screenshot({'path': 'example.png'})``, where the screenshot type
+        is named ``type``.
 
         The following options are available:
 
@@ -1210,6 +1214,9 @@ class Page(AsyncIOEventEmitter):
         * ``encoding`` (str): The encoding of the image, can be either
           ``'base64'`` or ``'binary'``. Defaults to ``'binary'``.
         """
+        if isinstance(path, dict):
+            return await self.screenshot(**helpers.screenshot_options_to_kwargs(path))
+
         if type_ not in ['png', 'jpeg']:
             raise ValueError(f'Unknown type value: {type_}')
         if path:
