@@ -3,6 +3,7 @@ History
 
 ## Version 2.0.0
 
+* Python 3.11 is now the minimum, 3.8 to 3.10 are no longer supported.
 * `page.screenshot()` and `elementHandle.screenshot()` accept one puppeteer style options dict again,
   `page.screenshot({'path': 'example.png'})`, as well as keyword arguments. The dict was taken as the
   path and raised `Unsupported screenshot mime type: None`. The README examples now use the keyword
