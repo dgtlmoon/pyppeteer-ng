@@ -17,6 +17,24 @@ from tests.utils.golden import golden_comparators
 from tests.utils.server import WrappedApplication, app_runner
 from websockets import ConnectionClosedError
 
+# syncer runs every test and fixture on asyncio.get_event_loop(), which since Python 3.14 no longer
+# creates a loop when there is none. One loop is kept for the whole session (the shared browser and the
+# test server live on it) and made current again before each test and its teardown, as asyncio.run()
+# in a test and pytest-asyncio both leave the thread without a current loop.
+_session_loop = asyncio.new_event_loop()
+asyncio.set_event_loop(_session_loop)
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_setup(item):
+    asyncio.set_event_loop(_session_loop)
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_teardown(item):
+    asyncio.set_event_loop(_session_loop)
+
+
 # internal, conftest.py only variables
 _launch_options = {'args': ['--no-sandbox']}
 _firefox = False
@@ -161,6 +179,7 @@ def isolated_page(isolated_context) -> Page:
 def server(assets):
     port_0 = get_free_port()
     port_1 = get_free_port()
+    # Serve from tests/assets/ directory as the root
     app = sync(app_runner(assets, port_0, port_1))
     yield ServerURL(port_0, port_1, app)
     sync(app.shutdown())
@@ -174,8 +193,39 @@ def firefox():
 
 @pytest.fixture(scope='session')
 def event_loop():
-    return asyncio.get_event_loop()
+    return _session_loop
 
 
 chrome_only = pytest.mark.skipif(_firefox, reason='Test fails under firefox, or is not implemented for it')
 needs_server_side_implementation = pytest.mark.skip(reason='Needs server side implementation')
+
+
+@pytest.fixture(autouse=True)
+def inject_fixtures(request):
+    """
+    Automatically inject page and url fixtures into test class instances.
+    This provides backward compatibility for legacy test classes that expect self.page and self.url.
+    Only injects if the test class actually uses these attributes.
+    """
+    if not request.instance:
+        # Not a test method in a class, skip
+        return
+
+    # Check if this test class uses the old pattern (has tests that reference self.page or self.url)
+    # by checking if the test function is defined in a class that we know needs fixtures
+    test_class_name = request.instance.__class__.__name__
+    needs_fixtures = test_class_name in ['TestClick', 'TestFileUpload', 'TestType', 'TestConnection',
+                                          'TestCDPSession', 'TestPyppeteer', 'TestTarget', 'TestScreenshot',
+                                          'TestQueryObject', 'TestJSHandle']
+
+    if needs_fixtures:
+        # Lazy-load fixtures only when needed
+        isolated_page = request.getfixturevalue('isolated_page')
+        isolated_context = request.getfixturevalue('isolated_context')
+        shared_browser = request.getfixturevalue('shared_browser')
+        server = request.getfixturevalue('server')
+        request.instance.page = isolated_page
+        request.instance.url = server.base + '/'
+        request.instance.context = isolated_context
+        request.instance.browser = shared_browser
+        request.instance.port = server.port

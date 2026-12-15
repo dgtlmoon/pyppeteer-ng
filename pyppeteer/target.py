@@ -40,6 +40,7 @@ class Target:
         self._screenshotTaskQueue = screenshotTaskQueue
         self._page: Optional[Page] = None
         self._workerFuture: Optional[Awaitable[Worker]] = None
+        self._popupTask: Optional[asyncio.Task] = None
         self.loop = loop
 
         self._initializedPromise = self.loop.create_future()
@@ -57,8 +58,15 @@ class Target:
         openerPage = opener._page
         if not openerPage.listeners(Events.Page.Popup):
             return self._initializedPromise.set_result(True)
-        openerPage.emit(Events.Page.Popup, openerPage)
-        return self._initializedPromise.set_result(True)
+
+        async def emit_popup() -> None:
+            # The event carries the page that was opened, which first has to be created for this target
+            try:
+                openerPage.emit(Events.Page.Popup, await self.page())
+            finally:
+                safe_future_set_result(self._initializedPromise, True)
+
+        self._popupTask = self.loop.create_task(emit_popup())
 
     def _closedCallback(self) -> None:
         self._isClosedPromise.set_result(None)
@@ -93,7 +101,6 @@ class Target:
         if not self._workerFuture:
 
             async def worker_fut_task() -> Worker:
-                nonlocal self
                 session = await self._sessionFactory()
                 return Worker(session, self._targetInfo['url'], lambda *_: None, lambda *_: None)
 

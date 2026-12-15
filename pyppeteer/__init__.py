@@ -24,7 +24,7 @@ from pyppeteer.websocket_transport import WebsocketTransport  # isort:skip
 
 # Setup root logger
 _logger = logging.getLogger(__name__)
-_logger.setLevel(logging.DEBUG)
+# Deliberately no setLevel() here: choosing a level is the application's job
 
 
 class Pyppeteer:
@@ -36,7 +36,7 @@ class Pyppeteer:
 
     @property
     def executablePath(self) -> Union[str, Path]:
-        return self._launcher.executablePath
+        return self._launcher.executable_path
 
     @property
     def product(self) -> str:
@@ -121,11 +121,35 @@ async def connect(
 
 
 version = __version__
+# Parse version_info, handling suffixes like rc4
+import re
+_version_parts = [re.match(r'^\d+', part).group() if re.match(r'^\d+', part) else '0'
+                 for part in __version__.split('.')[:3]]
+version_info = tuple(int(x) for x in _version_parts)
+DEBUG = False  # Debug flag for backwards compatibility
+
+
+def defaultArgs(options=None, **kwargs):
+    """Get default Chrome arguments."""
+    # Handle both dict and keyword arguments for backwards compatibility
+    if options and isinstance(options, dict):
+        kwargs.update(options)
+    return Pyppeteer()._launcher.default_args(**kwargs)
+
+
+def executablePath():
+    """Get Chrome executable path."""
+    return Pyppeteer().executablePath
+
 
 __all__ = [
     '__chromium_revision__',
     '__pyppeteer_home__',
     'version',
+    'version_info',
+    'DEBUG',
+    'defaultArgs',
+    'executablePath',
     'devices',
     'launch',
     'connect',

@@ -10,6 +10,11 @@ from syncer import sync
 async def test_worker(isolated_page, server):
     await isolated_page.goto(server / 'worker/worker.html')
     await isolated_page.waitForFunction('() => !!worker')
+    if not isolated_page.workers:
+        # The page has its worker before the browser has told us about it
+        created = asyncio.get_event_loop().create_future()
+        isolated_page.once('workercreated', lambda w: created.done() or created.set_result(w))
+        await asyncio.wait_for(created, 10)
     worker = isolated_page.workers[0]
     assert 'worker.js' in worker.url
     executionContext = await worker.executionContext

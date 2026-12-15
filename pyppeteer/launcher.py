@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from contextlib import suppress
 from pathlib import Path
@@ -48,6 +49,8 @@ class BrowserRunner:
 
         self._altered_sighandlers: Set[int] = set()
         self._closed = True
+        self.dumpio = False
+        self._atexit_handler: Optional[Any] = None
 
     def start(self, **kwargs: LaunchOptions) -> None:
         process_opts = {}
@@ -56,17 +59,13 @@ class BrowserRunner:
         if kwargs.get('env'):
             process_opts['env'] = kwargs['env']
 
-        if not kwargs.get('dumpio'):
-            # we read stdout to check it for the ws endpoint
-            process_opts['stdout'] = subprocess.PIPE
-            process_opts['stderr'] = subprocess.STDOUT
-        else:
-            # todo: dumpio. See: https://pptr.dev/#?product=Puppeteer&version=v2.1.1&show=api-puppeteerlaunchoptions
-            # we need to tee proc stdout to both PIPE (so we can read it) and stdout (so users can see dumped IO)
-            # see these SO threads:
-            # https://stackoverflow.com/q/2996887/
-            # https://stackoverflow.com/q/17190221/
-            raise NotImplementedError(f'dumpio argument currently  not implemented')
+        # Always pipe stdout and stderr so we can read them
+        # When dumpio is enabled, we'll forward the output to sys.stderr in waitForWSEndpoint
+        process_opts['stdout'] = subprocess.PIPE
+        process_opts['stderr'] = subprocess.STDOUT
+
+        # Store dumpio setting for later use
+        self.dumpio = kwargs.get('dumpio', False)
 
         assert self.proc is None, 'This process has previously been started'
 
@@ -76,8 +75,11 @@ class BrowserRunner:
 
         # ignore args from signals
         def close_proc_wrapper(*_: Any) -> None:
-            asyncio.get_event_loop().run_until_complete(self._close_proc())
+            # Synchronous on purpose: this runs at interpreter exit or inside a signal handler, where
+            # there may be no event loop to use or it is already running.
+            self.kill()
 
+        self._atexit_handler = close_proc_wrapper
         if kwargs.get('autoClose'):
             atexit.register(close_proc_wrapper)
         if kwargs.get('handleSIGINT'):
@@ -92,48 +94,51 @@ class BrowserRunner:
                 signal(SIGHUP, close_proc_wrapper)
                 self._altered_sighandlers.add(SIGHUP)
             else:
-                logger.warning(f'SIGHUP is not available on win32')
-
-    async def _close_proc(self) -> None:
-        if not self._closed:
-            if self.connection and self.connection._connected:
-                await self.connection.send('Browser.close')
-                await self.connection.dispose()
-            if self.temp_dir:
-                self._wait_for_proc_to_close()
-                self.temp_dir.cleanup()
-
-    def _wait_for_proc_to_close(self) -> None:
-        if self.proc is not None and self.proc.poll() is None and not self._closed:
-            try:
-                self.proc.terminate()
-                self.proc.wait()
-            except Exception as e:
-                logger.warning(f'error occurred on proc close: {e}')
+                logger.warning('SIGHUP is not available on win32')
 
     async def close(self) -> None:
-        if not self._closed:
-            self._restore_default_signal_handlers()
-            if self.temp_dir:
-                self.kill()
-            elif self.connection:
-                try:
+        """Close the browser: ask it to quit, make sure its process is gone, remove a temporary profile."""
+        if self._closed:
+            return
+        if self.temp_dir:
+            # Nothing in a temporary profile is worth a graceful shutdown
+            self.kill()
+        else:
+            try:
+                if self.connection and self.connection._connected:
                     await self.connection.send('Browser.close')
-                except Exception as e:
-                    logger.error(f'An exception occurred: {e}')
-                    self.kill()
-        return await self._close_proc()
+            except Exception as e:
+                logger.error(f'An exception occurred: {e}')
+            self._wait_for_proc_to_close()
+            self.kill()
+        if self.connection and self.connection._connected:
+            with suppress(Exception):
+                await self.connection.dispose()
+
+    def _wait_for_proc_to_close(self, timeout: float = 10) -> None:
+        """Give the browser time to exit by itself after Browser.close, kill() deals with one that does not."""
+        if self.proc is not None and self.proc.poll() is None:
+            with suppress(subprocess.TimeoutExpired):
+                self.proc.wait(timeout=timeout)
 
     def kill(self) -> None:
-        if self.proc and not self._closed and self.proc.returncode is not None:
-            self._restore_default_signal_handlers()
+        """Make sure the browser process is gone and its temporary profile removed. Safe to call twice."""
+        if self._closed:
+            return
+        self._closed = True
+        self._restore_default_signal_handlers()
+        atexit.unregister(self._atexit_handler)
+        if self.proc is not None and self.proc.poll() is None:
             try:
                 self.proc.kill()
                 if sys.platform.startswith('win'):
                     subprocess.Popen(['taskkill', '/PID', str(self.proc.pid), '/F'], shell=True).communicate()
-
+                self.proc.wait(timeout=10)
             except Exception as e:
                 logger.warning(f'Exception occurred while killing process {e}')
+        if self.proc is not None and self.proc.stdout is not None:
+            with suppress(Exception):
+                self.proc.stdout.close()
         try:
             if self.temp_dir:
                 self.temp_dir.cleanup()
@@ -162,7 +167,23 @@ class BrowserRunner:
             # self.connection = Connection('', transport, delay=slowMo)
         if self.proc is None:
             raise RuntimeError('class process not initialized (self.proc = None)')
-        browser_ws_endpoint = waitForWSEndpoint(self.proc, timeout, preferredRevision)
+        browser_ws_endpoint = waitForWSEndpoint(self.proc, timeout, preferredRevision, self.dumpio)
+
+        # If dumpio is enabled, continue forwarding output in a background thread
+        if self.dumpio and self.proc.stdout:
+            def forward_output():
+                try:
+                    for line in iter(self.proc.stdout.readline, b''):
+                        if not line:
+                            break
+                        sys.stderr.write(line.decode())
+                        sys.stderr.flush()
+                except Exception:
+                    pass  # Process may have terminated
+
+            thread = threading.Thread(target=forward_output, daemon=True)
+            thread.start()
+
         transport = await WebsocketTransport.create(uri=browser_ws_endpoint)
         self.connection = Connection(url=browser_ws_endpoint, transport=transport, delay=slowMo)
         return self.connection
@@ -243,10 +264,81 @@ class ChromeLauncher(BaseBrowserLauncher):
     ]
     product = 'chrome'
 
-    def __init__(self, projectRoot: str = None, preferredRevision: str = None):
+    def __init__(
+        self,
+        options: dict = None,
+        projectRoot: str = None,
+        preferredRevision: str = None,
+        ignoreDefaultArgs: Union[bool, List[str]] = False,
+        **kwargs,
+    ):
         if not preferredRevision:
             preferredRevision = __chromium_revision__
         super().__init__(projectRoot, preferredRevision)
+
+        # Launch options given to the constructor, as a dict or as keywords. They are only for looking at
+        # the command line that would be used (chromeArguments, chromeExecutable, cmd); launch() and
+        # connect() take their own options.
+        self._options = dict(kwargs)
+        if isinstance(options, dict):
+            self._options.update(options)
+        self._options.setdefault('ignoreDefaultArgs', ignoreDefaultArgs)
+        self._command_line: Optional[Dict[str, Any]] = None
+
+    def _prepared_command_line(self) -> Dict[str, Any]:
+        """The command line for the constructor's options, worked out on first use.
+
+        Not done in the constructor: a launcher is created for every launch() and connect(), and this
+        resolves the executable and creates a temporary profile directory.
+        """
+        if self._command_line is not None:
+            return self._command_line
+
+        options = self._options
+        ignoreDefaultArgs = options['ignoreDefaultArgs']
+        args = list(options.get('args', []))
+
+        if not ignoreDefaultArgs:
+            chrome_args = self.default_args(**options)
+        elif isinstance(ignoreDefaultArgs, list):
+            chrome_args = [x for x in self.default_args(**options) if x not in ignoreDefaultArgs]
+        else:
+            chrome_args = args
+
+        temporaryUserDataDir = None
+        if not any(x.startswith('--user-data-dir') for x in chrome_args):
+            temporaryUserDataDir = tempfile.TemporaryDirectory(prefix='pyppeteer_chrome_profile_')
+            chrome_args.append(f'--user-data-dir={temporaryUserDataDir.name}')
+
+        if options.get('executablePath'):
+            chromeExecutable = str(options['executablePath'])
+        else:
+            executable, missing_text = resolveExecutablePath(self.projectRoot, self.preferredRevision)
+            chromeExecutable = None if missing_text else str(executable)
+
+        self._command_line = {
+            'chromeArguments': chrome_args,
+            'chromeExecutable': chromeExecutable,
+            'temporaryUserDataDir': temporaryUserDataDir,
+            'cmd': [chromeExecutable] + chrome_args if chromeExecutable else [],
+        }
+        return self._command_line
+
+    @property
+    def chromeArguments(self) -> List[str]:
+        return self._prepared_command_line()['chromeArguments']
+
+    @property
+    def chromeExecutable(self) -> Optional[str]:
+        return self._prepared_command_line()['chromeExecutable']
+
+    @property
+    def temporaryUserDataDir(self) -> Optional[tempfile.TemporaryDirectory]:
+        return self._prepared_command_line()['temporaryUserDataDir']
+
+    @property
+    def cmd(self) -> List[str]:
+        return self._prepared_command_line()['cmd']
 
     @property
     def executable_path(self) -> Optional[str]:
@@ -297,7 +389,7 @@ class ChromeLauncher(BaseBrowserLauncher):
             handleSIGTERM=handleSIGTERM,
             env=env,
             dumpio=dumpio,
-            autoClose=kwargs.get('autoClose'),
+            autoClose=kwargs.get('autoClose', True),
         )
 
         try:
@@ -560,6 +652,7 @@ class FirefoxLauncher(BaseBrowserLauncher):
             dumpio=dumpio,
             env=env,
             pipe=pipe,
+            autoClose=kwargs.get('autoClose', True),
         )
 
         try:
@@ -615,13 +708,19 @@ class FirefoxLauncher(BaseBrowserLauncher):
         return profile_path
 
 
-def waitForWSEndpoint(proc: subprocess.Popen, timeout: Optional[float], preferredRevision: Optional[str]) -> str:
+def waitForWSEndpoint(proc: subprocess.Popen, timeout: Optional[float], preferredRevision: Optional[str], dumpio: bool = False) -> str:
     assert proc.stdout is not None, 'process STDOUT wasn\'t piped'
     start = time.perf_counter()
     buffer = ''
     for line in iter(proc.stdout.readline, b''):
         line = line.decode()
         buffer += '\n' + line
+
+        # If dumpio is enabled, forward the output to stderr
+        if dumpio:
+            sys.stderr.write(line)
+            sys.stderr.flush()
+
         if timeout and (start - time.perf_counter()) > timeout:
             raise TimeoutError(
                 f'Timed out after {timeout * 1000:.0f}ms while trying to connect to the browser! '
@@ -629,7 +728,9 @@ def waitForWSEndpoint(proc: subprocess.Popen, timeout: Optional[float], preferre
             )
         potential_match = re.match(r'DevTools listening on (ws://[\w.:/-]*)+', line)
         if potential_match:
-            return potential_match.group(1)
+            endpoint = potential_match.group(1)
+            logger.info(f'DevTools listening on {endpoint}')
+            return endpoint
     raise RuntimeError(
         buffer + '\nProcess ended before WebSockets endpoint could be found.'
         f'Only Chrome at revision {preferredRevision} is guaranteed to work.'
@@ -684,5 +785,5 @@ def launcher(
     if product == 'firefox':
         return FirefoxLauncher(projectRoot, preferredRevision)
     elif product in ('chrome', 'chromium'):
-        return ChromeLauncher(projectRoot, preferredRevision)
+        return ChromeLauncher(projectRoot=projectRoot, preferredRevision=preferredRevision)
     raise ValueError(f'Support for {product} has not been implemented')

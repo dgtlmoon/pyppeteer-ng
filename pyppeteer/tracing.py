@@ -82,7 +82,6 @@ class Tracing:
         contentFuture = self._client.loop.create_future()
 
         async def complete_trace(event):
-            nonlocal self, contentFuture
             if contentFuture.done():
                 return
             # Anything raised in here is swallowed by the event emitter, so contentFuture would

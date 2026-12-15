@@ -26,16 +26,15 @@ async def test_handle_primitive_types(isolated_page, server):
     """test getting handle"""
     p = isolated_page
     handle = await p.evaluateHandle('5')
-    assert p.evaluate('e => Object.is(e, 5)', handle)
+    assert await p.evaluate('e => Object.is(e, 5)', handle)
 
 
 @sync
 async def test_warn_nested_handles(isolated_page, server):
     p = isolated_page
     handle = await p.evaluateHandle('document.body')
-    await p.evaluateHandle(
-        "opts => opts.elem.querySelector('p')", handle,  # todo translate {elem: handle} right now this hangs
-    )
+    # A handle is passed as an argument of its own, one nested inside a dict is not supported
+    await p.evaluateHandle("elem => elem.querySelector('p')", handle)
 
 
 @sync

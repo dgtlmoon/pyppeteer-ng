@@ -188,10 +188,9 @@ Coverage Class
 Debugging
 ---------
 
-For debugging, you can set `logLevel` option to `logging.DEBUG` for
-:func:`pyppeteer.launcher.launch` and :func:`pyppeteer.launcher.connect`
-functions. However, this option prints too many logs including SEND/RECV
-messages of pyppeteer. In order to only show suppressed error messages, you
+For debugging, set the level of the ``pyppeteer`` logger from your application,
+``logging.getLogger('pyppeteer').setLevel(logging.DEBUG)``. However, this prints
+too many logs including SEND/RECV messages of pyppeteer. In order to only show suppressed error messages, you
 should set ``pyppeteer.DEBUG`` to ``True``.
 
 Example:

@@ -13,6 +13,7 @@ import math
 import mimetypes
 import re
 import sys
+import traceback
 import warnings
 from copy import copy
 from pathlib import Path
@@ -729,12 +730,14 @@ class Page(AsyncIOEventEmitter):
         name = obj['name']
         seq = obj['seq']
         args = obj['args']
+        error_traceback = None
         try:
             func = self._pageBindings[name]
             func_res = func(*args)
             result = await func_res if inspect.isawaitable(func_res) else func_res
         except Exception as e:
-            result = str(e)
+            result = e
+            error_traceback = traceback.format_exc()
 
         deliverResult = '''
             function deliverResult(name, seq, result) {
@@ -743,14 +746,19 @@ class Page(AsyncIOEventEmitter):
             }
         '''
         deliverError = '''
-            function deliverError(name, seq, message) {
+            function deliverError(name, seq, message, stack) {
                 const error = new Error(message);
+                if (stack) {
+                    error.stack = stack;
+                }
                 window[name]['callbacks'].get(seq).reject(error);
                 window[name]['callbacks'].delete(seq);
             }
         '''
         if isinstance(result, Exception):
-            expression = helpers.evaluationString(deliverError, name, seq, str(result))
+            error_message = str(result)
+            error_stack = f'Error: {error_message}\n{error_traceback}' if error_traceback else None
+            expression = helpers.evaluationString(deliverError, name, seq, error_message, error_stack)
         else:
             expression = helpers.evaluationString(deliverResult, name, seq, result)
 
@@ -1498,24 +1506,33 @@ class Page(AsyncIOEventEmitter):
             },
         )
 
-        # MEMORY LEAK FIX: Stream base64 decoding for PDFs (can be very large)
-        b64_str = result.get('data', '')
-        del result  # Free the result dict immediately
-
+        # The PDF comes back as a stream handle (transferMode ReturnAsStream) and is read in chunks, so a
+        # large document is never held as one base64 string. Older browsers answer with 'data' instead.
         if path:
-            # Stream directly to file
             with open(path, 'wb') as f:
-                _stream_decode_base64_to_file(b64_str, f)
-            del b64_str
+                await self._writePdfTo(result, f)
             return b''
-        else:
-            # Stream to in-memory buffer
-            buffer = io.BytesIO()
-            _stream_decode_base64_to_file(b64_str, buffer)
-            del b64_str
-            pdf_bytes = buffer.getvalue()
-            buffer.close()
-            return pdf_bytes
+
+        buffer = io.BytesIO()
+        await self._writePdfTo(result, buffer)
+        pdf_bytes = buffer.getvalue()
+        buffer.close()
+        return pdf_bytes
+
+    async def _writePdfTo(self, result: Dict[str, Any], file_obj: Any) -> None:
+        handle = result.get('stream')
+        if not handle:
+            _stream_decode_base64_to_file(result.get('data', ''), file_obj)
+            return
+        try:
+            eof = False
+            while not eof:
+                response = await self._client.send('IO.read', {'handle': handle})
+                data = response.get('data', '')
+                file_obj.write(base64.b64decode(data) if response.get('base64Encoded') else data.encode())
+                eof = response.get('eof', False)
+        finally:
+            await self._client.send('IO.close', {'handle': handle})
 
     @property
     async def title(self) -> str:
@@ -1709,7 +1726,7 @@ class Page(AsyncIOEventEmitter):
 
     async def waitForFunction(
         self, pageFunction: str, *args: JSFunctionArg, polling: str = 'raf', timeout: Optional[float] = None,
-    ) -> Awaitable[JSHandle]:
+    ) -> JSHandle:
         """Wait until the function completes and returns a truthy value.
 
         :arg Any args: Arguments to pass to ``pageFunction``.
@@ -1734,7 +1751,7 @@ class Page(AsyncIOEventEmitter):
         * ``timeout`` (int|float): maximum time to wait for in milliseconds.
           Defaults to 30000 (30 seconds). Pass ``0`` to disable timeout.
         """
-        return self.mainFrame.waitForFunction(pageFunction, *args, polling=polling, timeout=timeout, *args)
+        return await self.mainFrame.waitForFunction(pageFunction, *args, polling=polling, timeout=timeout)
 
 
 supportedMetrics = (
