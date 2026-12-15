@@ -27,6 +27,7 @@ def pixels(image_bytes: bytes) -> Image.Image:
     return Image.open(io.BytesIO(image_bytes)).convert('RGB')
 
 
+@pytest.mark.timeout(60)
 @sync
 async def test_full_page_screenshot_of_a_very_tall_page_that_never_stops_animating(isolated_page, server):
     await isolated_page.goto(demanding(server, 'tall_animated.html'))
@@ -71,6 +72,7 @@ async def test_a_band_far_below_the_viewport_is_captured_without_resizing_or_scr
     assert await isolated_page.evaluate('[window.scrollY, window.innerHeight]') == [0, 600]
 
 
+@pytest.mark.timeout(60)
 @sync
 async def test_screenshot_with_the_pages_scripts_held_still(isolated_page, server):
     await isolated_page.goto(demanding(server, 'tall_animated.html'))
@@ -81,9 +83,9 @@ async def test_screenshot_with_the_pages_scripts_held_still(isolated_page, serve
         await isolated_page._client.send('Emulation.setScriptExecutionDisabled', {'value': False})
 
     assert image.size == (800, PAGE_HEIGHT)
-    ticks = await isolated_page.evaluate('window.ticks')
-    await asyncio.sleep(0.3)
-    assert await isolated_page.evaluate('window.ticks') > ticks, 'the scripts run again afterwards'
+    # the timer may not have fired once before the scripts were held, so there may be no count yet
+    ticks = await isolated_page.evaluate('window.ticks || 0')
+    await isolated_page.waitForFunction(f'(window.ticks || 0) > {ticks}', timeout=5000)
 
 
 @pytest.mark.timeout(90)  # several 30000px images, slow on a small machine
