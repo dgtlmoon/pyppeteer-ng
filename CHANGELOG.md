@@ -10,7 +10,8 @@ History
 * `page.addScriptTag(path=...)` wrote the `sourceURL` comment without its `=`.
 * `dumpio=True` raised `NotImplementedError`, the browser's output is now forwarded to stderr.
 * `async with browser:` closes the browser on exit.
-* Tests run again (pytest 8, current aiohttp) and in CI on Python 3.10 to 3.14.
+* Python 3.11 is now the minimum, 3.8 to 3.10 are no longer supported.
+* Tests run again (pytest 8, current aiohttp) and in CI on Python 3.11 to 3.14.
 * `page.screenshot()` and `elementHandle.screenshot()` accept one puppeteer style options dict again,
   `page.screenshot({'path': 'example.png'})`, as well as keyword arguments. The dict was taken as the
   path and raised `Unsupported screenshot mime type: None`. The README examples now use the keyword

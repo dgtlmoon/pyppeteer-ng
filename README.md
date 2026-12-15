@@ -24,7 +24,7 @@ The original repository seems to be unmaintained.
 
 ## Installation
 
-pyppeteer requires Python >= 3.8
+pyppeteer requires Python >= 3.11
 
 Install with `pip` from PyPI:
 

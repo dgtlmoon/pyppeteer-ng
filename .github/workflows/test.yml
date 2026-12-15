@@ -62,12 +62,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 3.8 and 3.9 are not available on the current runner image
-        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
         include:
-          - python-version: "3.10"
-            toxenv: py310
-            upload-coverage: false
           - python-version: "3.11"
             toxenv: py311
             upload-coverage: false
