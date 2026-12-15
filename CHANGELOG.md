@@ -3,6 +3,8 @@ History
 
 ## Version 2.0.0
 
+* Removed `pyppeteer/connection.py`: it was never imported, the `pyppeteer/connection/` package of the same
+  name takes precedence, and it had drifted from it.
 * Memory: `waitForRequest()`, `waitForResponse()` and `browser.waitForTarget()` left their event
   listener behind each time they timed out or were cancelled.
 * Memory: request interception bookkeeping for requests that never got their matching event is dropped
