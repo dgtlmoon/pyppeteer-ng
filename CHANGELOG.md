@@ -3,6 +3,21 @@ History
 
 ## Version 2.0.0
 
+* New `protocolTimeout` option for `launch()` and `connect()`, in milliseconds, default 120000: a protocol
+  call the browser has not answered in that time raises `pyppeteer.errors.TimeoutError` instead of waiting
+  forever (a renderer held by a runaway script, a connection that died silently). Only that call fails, the
+  page and the connection stay usable. `0` or `None` waits forever as before. A single call that really
+  needs more than two minutes needs a higher value.
+* Giving up on a call with `asyncio.wait_for()` no longer breaks the connection: the answer arriving for
+  the cancelled call disposed it, with "Target closed" on every call after.
+* A protocol call that could not be written to the socket waited forever, it now fails with the error.
+  Calls made on a page were never failed at all, only calls on the browser.
+* An exception raised while handling one browser event (a listener of your own, or an unexpected field)
+  disposed the whole connection and every open page with it. The event is logged and dropped.
+* A browser that announced an IPv6 endpoint (`ws://[::1]:...`) could not be launched: the endpoint was
+  read as `ws://`.
+* Tests for pages that are hard on a client: a 30000px page that never stops animating, a page whose
+  script spins forever, pages that replace their own document.
 * Removed `pyppeteer/connection.py`: it was never imported, the `pyppeteer/connection/` package of the same
   name takes precedence, and it had drifted from it.
 * Memory: `waitForRequest()`, `waitForResponse()` and `browser.waitForTarget()` left their event

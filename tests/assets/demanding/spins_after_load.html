@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<html>
+<head><title>Spins after load</title></head>
+<body>
+<p>The spinning page text is here</p>
+<script>
+  // Lets the load event fire, then holds the renderer's main thread for good
+  window.addEventListener('load', () => setTimeout(() => { while (true) {} }, 100));
+</script>
+</body>
+</html>

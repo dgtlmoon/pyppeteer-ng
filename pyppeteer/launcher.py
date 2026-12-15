@@ -19,7 +19,7 @@ from urllib.request import urlopen
 from pyppeteer import __chromium_revision__
 from pyppeteer.browser import Browser
 from pyppeteer.browser_fetcher import BrowserFetcher
-from pyppeteer.connection import Connection
+from pyppeteer.connection import DEFAULT_PROTOCOL_TIMEOUT, Connection
 from pyppeteer.errors import BrowserError, TimeoutError
 from pyppeteer.models import BrowserOptions, ChromeArgOptions, LaunchOptions, Protocol
 from pyppeteer.util import get_free_port
@@ -181,7 +181,12 @@ class BrowserRunner:
         self._altered_sighandlers = set()
 
     async def setupConnection(
-        self, usePipe: bool = None, timeout: float = None, slowMo: float = 0, preferredRevision: str = None,
+        self,
+        usePipe: bool = None,
+        timeout: float = None,
+        slowMo: float = 0,
+        preferredRevision: str = None,
+        protocolTimeout: Optional[float] = DEFAULT_PROTOCOL_TIMEOUT,
     ) -> Connection:
 
         if usePipe:
@@ -198,7 +203,9 @@ class BrowserRunner:
         self._start_reading_output()
 
         transport = await WebsocketTransport.create(uri=browser_ws_endpoint)
-        self.connection = Connection(url=browser_ws_endpoint, transport=transport, delay=slowMo)
+        self.connection = Connection(
+            url=browser_ws_endpoint, transport=transport, delay=slowMo, protocolTimeout=protocolTimeout
+        )
         return self.connection
 
 
@@ -219,6 +226,7 @@ class BaseBrowserLauncher:
         ignoreHTTPSErrors: bool = False,
         slowMo: float = 0,
         defaultViewport: Protocol.Page.Viewport = None,
+        protocolTimeout: Optional[float] = DEFAULT_PROTOCOL_TIMEOUT,
     ) -> Browser:
         if defaultViewport is None:
             defaultViewport = {'width': 800, 'height': 600}
@@ -228,12 +236,14 @@ class BaseBrowserLauncher:
         ), 'exactly one of browserWSEndpoint, browserURL, and transport must be specified'
 
         if transport:
-            connection = Connection('', transport, slowMo)
+            connection = Connection('', transport, slowMo, protocolTimeout=protocolTimeout)
         else:
             if browserURL:
                 browserWSEndpoint = getWSEndpoint(browserURL)
             transport = await WebsocketTransport.create(uri=browserWSEndpoint)
-            connection = Connection(browserWSEndpoint, transport=transport, delay=slowMo)
+            connection = Connection(
+                browserWSEndpoint, transport=transport, delay=slowMo, protocolTimeout=protocolTimeout
+            )
 
         async def close_callback() -> None:
             await connection.send('Browser.close')
@@ -369,6 +379,7 @@ class ChromeLauncher(BaseBrowserLauncher):
         ignoreHTTPSErrors = kwargs.get('ignoreHTTPSErrors', False)
         defaultViewport = kwargs.get('defaultViewport', {'width': 800, 'height': 600})
         slowMo = kwargs.get('slowMo', 0)
+        protocolTimeout = kwargs.get('protocolTimeout', DEFAULT_PROTOCOL_TIMEOUT)
         timeout = kwargs.get('timeout', 30_000)
         profile_path = None
 
@@ -407,7 +418,11 @@ class ChromeLauncher(BaseBrowserLauncher):
 
         try:
             connection = await runner.setupConnection(
-                usePipe=usePipe, timeout=timeout, slowMo=slowMo, preferredRevision=self.preferredRevision,
+                usePipe=usePipe,
+                timeout=timeout,
+                slowMo=slowMo,
+                preferredRevision=self.preferredRevision,
+                protocolTimeout=protocolTimeout,
             )
             browser = await Browser.create(
                 connection=connection,
@@ -637,6 +652,7 @@ class FirefoxLauncher(BaseBrowserLauncher):
         ignoreHTTPSErrors = kwargs.get('ignoreHTTPSErrors', False)
         defaultViewport = kwargs.get('defaultViewport', {'width': 800, 'height': 600})
         slowMo = kwargs.get('slowMo', 0)
+        protocolTimeout = kwargs.get('protocolTimeout', DEFAULT_PROTOCOL_TIMEOUT)
         timeout = kwargs.get('timeout', 30_000)
         profile_path = None
 
@@ -670,7 +686,11 @@ class FirefoxLauncher(BaseBrowserLauncher):
 
         try:
             connection = await runner.setupConnection(
-                usePipe=pipe, timeout=timeout, slowMo=slowMo, preferredRevision=self.preferredRevision,
+                usePipe=pipe,
+                timeout=timeout,
+                slowMo=slowMo,
+                preferredRevision=self.preferredRevision,
+                protocolTimeout=protocolTimeout,
             )
             browser = await Browser.create(
                 connection=connection,
@@ -740,7 +760,9 @@ def waitForWSEndpoint(proc: subprocess.Popen, timeout: Optional[float], preferre
                 f'Timed out after {timeout:.0f}ms while trying to connect to the browser! '
                 f'Only Chrome at revision {preferredRevision} is guaranteed to work.'
             )
-        potential_match = re.match(r'DevTools listening on (ws://[\w.:/-]*)+', line)
+        # \S+ and not a list of characters: an IPv6 host is written ws://[::1]:port/... and the
+        # brackets were not in the list, which cut the endpoint down to "ws://"
+        potential_match = re.match(r'DevTools listening on (ws://\S+)', line)
         if potential_match:
             endpoint = potential_match.group(1)
             logger.info(f'DevTools listening on {endpoint}')

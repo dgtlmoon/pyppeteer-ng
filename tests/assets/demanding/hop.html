@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html>
+<head><title>Hop</title></head>
+<body>
+<p>An intermediate hop</p>
+<script>
+  // Replaces the document a few times before settling, as interstitial and consent pages do
+  const left = parseInt(new URLSearchParams(location.search).get('n') || '0', 10);
+  setTimeout(() => { location.href = left > 1 ? 'hop.html?n=' + (left - 1) : 'final.html'; }, 250);
+</script>
+</body>
+</html>

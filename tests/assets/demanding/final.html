@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html>
+<head><title>Final document</title></head>
+<body>
+<p>The final document text is here</p>
+<script>
+  setTimeout(() => {
+    const late = document.createElement('p');
+    late.id = 'late';
+    late.textContent = 'Rendered late by script';
+    document.body.appendChild(late);
+  }, 500);
+</script>
+</body>
+</html>

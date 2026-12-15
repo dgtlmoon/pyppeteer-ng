@@ -3,7 +3,7 @@
 import logging
 import os
 from pathlib import Path
-from typing import Any, List, Sequence, Union
+from typing import Any, List, Optional, Sequence, Union
 
 from appdirs import AppDirs
 
@@ -18,6 +18,7 @@ __pyppeteer_home__ = os.environ.get('PYPPETEER_HOME', AppDirs('pyppeteer').user_
 from pyppeteer.browser import Browser  # isort:skip
 from pyppeteer.browser_fetcher import BrowserFetcher, Platform  # isort:skip
 from pyppeteer.device_descriptors import devices  # isort:skip
+from pyppeteer.connection import DEFAULT_PROTOCOL_TIMEOUT  # isort:skip
 from pyppeteer.launcher import ChromeLauncher, FirefoxLauncher, launcher  # isort:skip
 from pyppeteer.models import BrowserOptions, ChromeArgOptions, Devices, LaunchOptions, Protocol  # isort:skip
 from pyppeteer.websocket_transport import WebsocketTransport  # isort:skip
@@ -59,6 +60,7 @@ class Pyppeteer:
         ignoreHTTPSErrors: bool = False,
         slowMo: float = 0,
         defaultViewport: Protocol.Page.Viewport = None,
+        protocolTimeout: Optional[float] = DEFAULT_PROTOCOL_TIMEOUT,
     ) -> Browser:
         return await self._launcher.connect(
             browserWSEndpoint=browserWSEndpoint,
@@ -67,6 +69,7 @@ class Pyppeteer:
             transport=transport,
             slowMo=slowMo,
             defaultViewport=defaultViewport,
+            protocolTimeout=protocolTimeout,
         )
 
     @property
@@ -109,6 +112,7 @@ async def connect(
     ignoreHTTPSErrors: bool = False,
     slowMo: float = 0,
     defaultViewport: Protocol.Page.Viewport = None,
+    protocolTimeout: Optional[float] = DEFAULT_PROTOCOL_TIMEOUT,
 ) -> Browser:
     return await Pyppeteer(projectRoot, preferredRevision).connect(
         browserWSEndpoint=browserWSEndpoint,
@@ -117,6 +121,7 @@ async def connect(
         ignoreHTTPSErrors=ignoreHTTPSErrors,
         slowMo=slowMo,
         defaultViewport=defaultViewport,
+        protocolTimeout=protocolTimeout,
     )
 
 

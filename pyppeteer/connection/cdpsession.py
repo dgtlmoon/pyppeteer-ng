@@ -56,12 +56,18 @@ class CDPSession(AsyncIOEventEmitter):
         callback.method = method
         callback.error = NetworkError()
         self._callbacks[id_] = callback
+        self._connection._expectAnswer(callback)
         return callback
 
     def _onMessage(self, msg: Message) -> None:
         id_ = msg.get('id')
-        callback = self._callbacks.get(id_)
-        if id_ and id_ in self._callbacks:
+        if id_:
+            callback = self._callbacks.pop(id_, None)
+            # An answer nobody waits for any more: the call timed out, or its caller gave up on it
+            # (asyncio.wait_for cancels the future). Raising here, or setting a finished future,
+            # disposed the whole connection.
+            if callback is None or callback.done():
+                return
             if msg.get('error'):
                 callback.set_exception(
                     createProtocolError(
@@ -72,10 +78,7 @@ class CDPSession(AsyncIOEventEmitter):
                 )
             else:
                 callback.set_result(msg.get('result'))
-            del self._callbacks[id_]
         else:
-            if msg.get('id'):
-                raise ConnectionError(f'Received unexpected message with no callback: {msg}')
             self.emit(msg.get('method'), msg.get('params'))
 
     async def detach(self) -> None:
