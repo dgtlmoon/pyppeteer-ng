@@ -32,10 +32,10 @@ Install with `pip` from PyPI:
 pip install pyppeteer-ng
 ```
 
-Or install the latest version from [this github repo](https://github.com/pyppeteer/pyppeteer/):
+Or install the latest version from [this github repo](https://github.com/dgtlmoon/pyppeteer-ng/):
 
 ```
-pip install -U git+https://github.com/dgtlmoon/pyppeteer-ng@dev
+pip install -U git+https://github.com/dgtlmoon/pyppeteer-ng@master
 ```
 
 ## Usage
